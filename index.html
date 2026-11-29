@@ -6899,11 +6899,11 @@ function renderAdminDashboard(){
       formulaCell=td(formulaLines,{right:true});
       proRateCell=td(`<b style="color:${col}">RM ${clean(displayTotal)}</b>`,{right:true});
     }
-    // Move-in rows with an actual pro-rate get a "Copy Message" button that
-    // builds the WhatsApp prorate notice from this SAME pr object, so the
-    // message text can never disagree with what's shown in this row.
-    const copyBtn = (isIn && pr && pr.total>0)
-      ? `<button class="p-1.5 rounded" style="background:#DCF8C6;color:#075E54" onclick="copyMoveInMessage('${t.id}')" title="Copy message">📋</button>`
+    // Rows with an actual pro-rate get a "Copy Message" button that builds
+    // the WhatsApp notice from this SAME pr object, so the message text can
+    // never disagree with what's shown in this row.
+    const copyBtn = (pr && pr.total>0)
+      ? `<button class="p-1.5 rounded" style="background:#DCF8C6;color:#075E54" onclick="${isIn?'copyMoveInMessage':'copyMoveOutMessage'}('${t.id}')" title="Copy message">📋</button>`
       : '';
     return `<tr>
       ${td(i+1,{muted:true})}
@@ -6930,7 +6930,10 @@ function renderAdminDashboard(){
       <div style="margin-top:5px;font-size:10.5px;color:var(--muted)">💡 Rent ÷ Days in Month × Days Remaining (from move-in, inclusive)</div>
     ` : ''}
     ${moveOuts.length ? `
-      <div style="font-size:11px;font-weight:800;color:#B91C1C;margin-top:${moveIns.length?16:0}px;margin-bottom:6px">📦 ${nextMonthAbbr} MOVE-OUTS (${moveOuts.length}) <span style="font-size:10px;font-weight:500;color:var(--muted)">— pro-rate for last partial month</span></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:${moveIns.length?16:0}px;margin-bottom:6px">
+        <div style="font-size:11px;font-weight:800;color:#B91C1C">📦 ${nextMonthAbbr} MOVE-OUTS (${moveOuts.length}) <span style="font-size:10px;font-weight:500;color:var(--muted)">— pro-rate for last partial month</span></div>
+        ${state.role==='manager' ? `<button type="button" onclick="openEditMoveOutTemplateModal()" style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;background:#F0F9FB;color:#007B8A;border:1px solid #B3E3EA;cursor:pointer">✏️ Edit Message Template</button>` : ''}
+      </div>
       ${tbl(moveTh(false), moveOuts.map((t,i)=>buildProRow(t,false,i)).join(''))}
       <div style="margin-top:5px;font-size:10.5px;color:var(--muted)">💡 Rent ÷ Days in Month × Days Occupied (up to move-out day)</div>
     ` : ''}`);
@@ -9541,6 +9544,137 @@ function openEditMoveInTemplateModal(){
     const resetBtn = document.getElementById('btnResetMoveInTpl');
     const textarea = document.getElementById('moveInTplInput');
     if(resetBtn && textarea) resetBtn.onclick = ()=>{ textarea.value = DEFAULT_MOVE_IN_TEMPLATE; };
+  }, 50);
+}
+
+// ── Move-Out WhatsApp message (manager-editable template) ─────
+// Mirrors the move-in message above exactly: a manager-editable template
+// (see openEditMoveOutTemplateModal / state.messageTemplates) filled in
+// with {{TOKENS}} computed from the SAME computeLastMonthProRate() the
+// Movements table uses, so the numbers can never drift from what's shown.
+const DEFAULT_MOVE_OUT_TEMPLATE = `👋 Hi {{NAME}},
+
+So, we've confirmed you'll be moving out next month, on *{{MOVE_OUT_DAY}} {{MOVE_OUT_MONTH_FULL}}*.
+
+Your {{MOVE_OUT_MONTH_FULL}} rental (your last month) will be:
+
+*RM {{TOTAL}} ONLY*
+
+* 🏠 Room: RM{{ROOM_FULL}} ÷ {{DAYS_IN_MONTH}} × {{DAYS_OCCUPIED}} days = RM{{ROOM_SHARE}}
+* {{CARPARK_LINE}}{{CARPARK2_LINE}}
+* TOTAL: RM{{TOTAL}}
+
+Payment still *1ˢᵗ - 7ᵗʰ* as usual ya 😊`;
+
+const MOVE_OUT_TEMPLATE_TOKENS = [
+  ['{{NAME}}', "Tenant's name"],
+  ['{{MOVE_OUT_MONTH_FULL}}', 'Move-out month, full name (December)'],
+  ['{{MOVE_OUT_MONTH_ABBR}}', 'Move-out month, short name (Dec)'],
+  ['{{MOVE_OUT_DAY}}', 'Move-out day of month (24)'],
+  ['{{DAYS_IN_MONTH}}', 'Total days in move-out month (31)'],
+  ['{{DAYS_OCCUPIED}}', 'Days occupied in move-out month (1 to move-out day)'],
+  ['{{ROOM_FULL}}', 'Full room rental'],
+  ['{{ROOM_SHARE}}', "Room's pro-rated share"],
+  ['{{CARPARK_LINE}}', 'Whole "🚗 Car Park: ..." line (or RM0)'],
+  ['{{CARPARK2_LINE}}', 'Second carpark line, if any (else blank)'],
+  ['{{TOTAL}}', 'Total pro-rate payable'],
+];
+
+// Computes every {{TOKEN}} value for one move-out tenant. Returns null
+// when there's nothing to pro-rate (tenancy ends on the last day of the
+// month — a normal full-month final payment, no notice needed).
+function _moveOutMessageValues(t){
+  const pr = computeLastMonthProRate(t);
+  if(!pr || !(pr.total>0)) return null;
+  const clean = n => n%1===0 ? n.toLocaleString('en-MY') : n.toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+  const moveOutMonthFull = MONTHS_FULL[pr.moveOutMonth-1];
+  const moveOutMonthAbbr = MONTHS[pr.moveOutMonth-1];
+
+  // Carpark breakdown lines — mirrors buildProRow()'s on-screen logic
+  // (including the cross-property share calc) so these can't drift apart.
+  let cpLine = '🚗 Car Park: RM0';
+  if(t.carpark && pr.carparkFull>0){
+    const share = pr.sameCarpark ? pr.carparkShare : Math.ceil(pr.carparkFull * pr.ratio);
+    cpLine = `🚗 Car Park: RM${clean(pr.carparkFull)} ÷ ${pr.daysInMonth} × ${pr.daysOccupied} days = RM${clean(share)}`;
+  }
+  let cp2Line = '';
+  if(t.carpark2 && pr.carpark2Full>0){
+    const share2 = pr.sameCarpark2 ? pr.carpark2Share : Math.ceil(pr.carpark2Full * pr.ratio);
+    cp2Line = `\n* 🚗 Car Park 2: RM${clean(pr.carpark2Full)} ÷ ${pr.daysInMonth} × ${pr.daysOccupied} days = RM${clean(share2)}`;
+  }
+  const total = pr.roomShare
+    + (t.carpark  && pr.carparkFull>0  ? (pr.sameCarpark  ? pr.carparkShare  : Math.ceil(pr.carparkFull  * pr.ratio)) : 0)
+    + (t.carpark2 && pr.carpark2Full>0 ? (pr.sameCarpark2 ? pr.carpark2Share : Math.ceil(pr.carpark2Full * pr.ratio)) : 0);
+
+  return {
+    NAME: t.name || 'there',
+    MOVE_OUT_MONTH_FULL: moveOutMonthFull,
+    MOVE_OUT_MONTH_ABBR: moveOutMonthAbbr,
+    MOVE_OUT_DAY: pr.moveOutDay,
+    DAYS_IN_MONTH: pr.daysInMonth,
+    DAYS_OCCUPIED: pr.daysOccupied,
+    ROOM_FULL: clean(pr.roomFull),
+    ROOM_SHARE: clean(pr.roomShare),
+    CARPARK_LINE: cpLine,
+    CARPARK2_LINE: cp2Line,
+    TOTAL: clean(total),
+  };
+}
+
+// Builds the WhatsApp pro-rate notice for a MOVE-OUT tenant — using the
+// manager's saved template if one exists (state.messageTemplates), else
+// DEFAULT_MOVE_OUT_TEMPLATE. Returns null when there's nothing to pro-rate.
+function buildMoveOutWhatsAppMessage(t){
+  const values = _moveOutMessageValues(t);
+  if(!values) return null;
+  const tpl = (state.messageTemplates && state.messageTemplates.move_out_prorate) || DEFAULT_MOVE_OUT_TEMPLATE;
+  return _fillTemplate(tpl, values);
+}
+
+// Copies the move-out pro-rate WhatsApp message to the clipboard — paste it
+// straight into a WhatsApp chat with the tenant.
+async function copyMoveOutMessage(tenantId){
+  const t = (state.tenants||[]).find(x=>x.id===tenantId);
+  if(!t) return;
+  const msg = buildMoveOutWhatsAppMessage(t);
+  if(!msg){ toast('No pro-rate for this move-out — nothing to copy','warn'); return; }
+  try {
+    await navigator.clipboard.writeText(msg);
+    toast(`✅ Copied message for ${t.name||'tenant'} — paste it in WhatsApp`);
+  } catch(e){
+    toast('Copy failed — clipboard blocked by browser','bad');
+  }
+}
+
+// ── Edit Move-Out Message Template (manager only) ─────────────
+function openEditMoveOutTemplateModal(){
+  if(state.role !== 'manager') return;
+  const current = (state.messageTemplates && state.messageTemplates.move_out_prorate) || DEFAULT_MOVE_OUT_TEMPLATE;
+  const tokenList = MOVE_OUT_TEMPLATE_TOKENS.map(([tok,desc])=>
+    `<div style="display:flex;gap:8px"><code style="font-size:11px;background:var(--th-bg);padding:1px 5px;border-radius:4px;white-space:nowrap">${esc(tok)}</code><span style="font-size:11px;color:var(--muted)">${esc(desc)}</span></div>`
+  ).join('');
+  const bodyHtml = `<div style="display:flex;flex-direction:column;gap:10px">
+    <div style="font-size:12px;color:var(--muted)">This is what admins' "📋 Copy message" button fills in and copies for a move-out tenant. Edit the wording freely — just keep the {{TOKENS}} you want filled in automatically.</div>
+    <textarea id="moveOutTplInput" rows="14" class="input" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;white-space:pre">${esc(current)}</textarea>
+    <button type="button" id="btnResetMoveOutTpl" style="font-size:12px;font-weight:600;padding:7px 14px;border-radius:9px;background:#F1F5F9;color:#475569;border:none;cursor:pointer;align-self:flex-start">↺ Reset to Default (not saved until you click Save)</button>
+    <div style="font-size:11px;font-weight:700;color:var(--muted);margin-top:4px">AVAILABLE TOKENS</div>
+    <div style="display:flex;flex-direction:column;gap:3px;max-height:160px;overflow-y:auto">${tokenList}</div>
+  </div>`;
+  openModal('Edit Move-Out Message Template', bodyHtml, async ()=>{
+    const body = document.getElementById('moveOutTplInput')?.value || '';
+    if(!body.trim()) throw new Error('Template cannot be empty');
+    const {error} = await sb.from('message_templates').upsert({
+      key: 'move_out_prorate', body, updated_at: new Date().toISOString(), updated_by: state.currentUserId,
+    });
+    if(error) throw new Error(error.message);
+    state.messageTemplates.move_out_prorate = body;
+    toast('✅ Template saved — admins will use this wording from now on','ok');
+  }, 'Save Template');
+  setTimeout(()=>{
+    const resetBtn = document.getElementById('btnResetMoveOutTpl');
+    const textarea = document.getElementById('moveOutTplInput');
+    if(resetBtn && textarea) resetBtn.onclick = ()=>{ textarea.value = DEFAULT_MOVE_OUT_TEMPLATE; };
   }, 50);
 }
 
