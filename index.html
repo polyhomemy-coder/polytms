@@ -2052,6 +2052,7 @@
         <div id="propSubtabs" class="flex items-center gap-1 bg-[#E8F8FA] rounded-xl p-1 flex-wrap">
           <span class="subtab-btn active" data-psub="all">🏢 All Properties</span>
           <span class="subtab-btn" data-psub="vacancies">🔍 Vacancies</span>
+          <span class="subtab-btn" data-psub="inactive">⛔ Inactive</span>
         </div>
         <button id="btnAddProperty" class="btn-brand px-4 py-2 rounded-xl text-sm font-bold" onclick="openPropertyModal()">+ Add Property</button>
       </div>
@@ -2075,6 +2076,16 @@
           <div id="vacSummary" class="help"></div>
         </div>
         <div id="vacList" class="mt-3"></div>
+      </div>
+    </div>
+
+    <!-- SUB-PANE: INACTIVE --------------------------------------- -->
+    <div class="subtab-pane hidden-force" data-subpane="inactive">
+      <div class="card p-4 mb-3">
+        <div class="help">Properties marked Inactive are hidden from the Properties grid, Vacancies, Income Report and every property picker in the app — but nothing is deleted, their tenant/payment history stays on file. Restore one anytime to bring it back.</div>
+      </div>
+      <div class="card p-0 overflow-hidden">
+        <div class="overflow-x-auto"><table class="data" id="propInactiveTable"></table></div>
       </div>
     </div>
   </section>
@@ -2881,6 +2892,16 @@ function confirmModal(msg, {confirmText='Confirm', cancelText='Cancel', danger=t
 
 function _propPassesGlobalFilter(p){
   if(!p) return true;
+  // Inactive properties never show in the normal (active) views — this is
+  // the single choke point most of the app's lists/dropdowns/pickers route
+  // through, so this one line is what actually hides them everywhere. Their
+  // row and all tenant/payment/expense history stay in the database and
+  // still resolve by id wherever something looks them up directly (e.g. a
+  // historical tenant record's Condo/Unit) — only to go through THIS
+  // filter does a property need to be active. The dedicated Inactive
+  // sub-tab bypasses this function entirely to show exactly the ones it
+  // excludes.
+  if(p.active === false) return false;
   const cityFil  = state.propCityFilter  || [];
   const typeFil  = state.propTypeFilter  || [];   // other_unit | own_unit
   const modelFil = state.propModelFilter || [];   // H2M | R2R
@@ -8824,6 +8845,7 @@ function renderProperties(){
         <button class="p-1.5 rounded bg-[#E8F4FD] text-[#1E5BB8]" onclick="openGenerateSAModal('${p.id}')" title="Generate Service Agreement">${ICON.doc}</button>
         ${_editAllowed('properties') ? `
         <button class="p-1.5 rounded bg-slate-100" onclick="openPropertyModal('${p.id}')" title="Edit">${ICON.edit}</button>
+        <button class="p-1.5 rounded bg-[#FFF4E5] text-[#F4811F]" onclick="deactivateProperty('${p.id}')" title="Mark Inactive">${ICON.box}</button>
         <button class="p-1.5 rounded bg-rose-50 text-rose-600" onclick="delProperty('${p.id}')" title="Delete">${ICON.trash}</button>` : ''}
       </td>
     </tr>`;
@@ -8834,11 +8856,70 @@ function renderProperties(){
         ? 'No properties match the current filter — click a chip again or “Clear” to reset.'
         : '');
   $('#propTable').innerHTML=`<colgroup>
-    <col style="width:36px"><col style="width:9%"><col style="width:9%"><col style="width:44px"><col style="width:11%"><col style="width:10%"><col style="width:9%"><col style="width:12%"><col style="width:56px"><col style="width:90px"><col style="width:7%"><col style="width:108px">
+    <col style="width:36px"><col style="width:9%"><col style="width:9%"><col style="width:44px"><col style="width:11%"><col style="width:10%"><col style="width:9%"><col style="width:12%"><col style="width:56px"><col style="width:90px"><col style="width:7%"><col style="width:132px">
   </colgroup><thead><tr>
     <th class="text-center !text-[10px]">No</th><th>Condo</th><th>Unit</th><th>City</th><th>Owner</th><th>Contact</th><th>Bank</th><th>Account</th><th class="!text-[10px]">Fee%</th><th>Type</th><th>Carpark</th><th></th>
   </tr></thead><tbody>${rows || `<tr><td colspan="12" class="text-center text-slate-400 py-10">${esc(emptyMsg)}</td></tr>`}</tbody>`;
   renderVacancies();
+  if(sub==='inactive') renderInactiveProperties();
+}
+
+// ── Inactive Properties sub-tab ────────────────────────────────
+// Bypasses _propPassesGlobalFilter on purpose — this is the one place that
+// should show exactly what that filter excludes.
+function renderInactiveProperties(){
+  const inactive = [...state.properties]
+    .filter(p=>p.active===false)
+    .sort((a,b)=>(a.condo+' '+a.unit).localeCompare(b.condo+' '+b.unit));
+  const rows = inactive.map((p,i)=>`<tr>
+    <td class="text-center font-bold text-[color:var(--brand)]">${i+1}</td>
+    <td class="font-semibold">${esc(p.condo)}</td>
+    <td class="font-semibold">${esc(p.unit)}</td>
+    <td>${esc(p.city||'—')}</td>
+    <td>${esc(p.owner_name||'')}</td>
+    <td class="text-slate-500">${p.inactive_at ? fmtDate(p.inactive_at) : '—'}</td>
+    <td class="text-right whitespace-nowrap">
+      <button class="p-1.5 rounded bg-[#EEF7F8] text-[color:var(--brand)]" onclick="openPropertyView('${p.id}')" title="View details">${ICON.view}</button>
+      ${_editAllowed('properties') ? `
+      <button class="p-1.5 rounded bg-[#DCFCE7] text-[#065F46]" onclick="reactivateProperty('${p.id}')" title="Restore">${ICON.undo}</button>
+      <button class="p-1.5 rounded bg-rose-50 text-rose-600" onclick="delProperty('${p.id}')" title="Delete permanently">${ICON.trash}</button>` : ''}
+    </td>
+  </tr>`).join('');
+  $('#propInactiveTable').innerHTML = `<thead><tr>
+    <th class="text-center !text-[10px]">No</th><th>Condo</th><th>Unit</th><th>City</th><th>Owner</th><th>Marked Inactive</th><th></th>
+  </tr></thead><tbody>${rows || `<tr><td colspan="7" class="text-center text-slate-400 py-10">No inactive properties.</td></tr>`}</tbody>`;
+}
+
+// Mark a property Inactive — hides it from the Properties grid, Vacancies,
+// Income Report and every property picker in the app (see
+// _propPassesGlobalFilter), WITHOUT deleting it or any of its tenant/
+// payment/expense history: those rows stay exactly as they are and still
+// resolve normally wherever something looks them up directly by id.
+async function deactivateProperty(id){
+  const p = state.properties.find(x=>x.id===id);
+  if(!p) return;
+  const activeTenants = (state.tenants||[]).filter(t=>t.property_id===id && t.active!==false);
+  const warn = activeTenants.length
+    ? `\n\n⚠️ ${activeTenants.length} active tenant${activeTenants.length===1?'':'s'} on record here — they'll stop showing in the Tenants tab too until you restore this property.`
+    : '';
+  const ok = await confirmModal(`Mark ${p.condo} ${p.unit} as Inactive?${warn}\n\nNothing is deleted — restore it anytime from the Inactive sub-tab.`, {confirmText:'Mark Inactive', danger:false});
+  if(!ok) return;
+  const nowIso = new Date().toISOString();
+  const {error} = await sb.from('properties').update({active:false, inactive_at:nowIso}).eq('id', id);
+  if(error){ toast(error.message,'bad'); return; }
+  p.active = false; p.inactive_at = nowIso;
+  toast(`✓ ${p.condo} ${p.unit} marked Inactive`);
+  renderTab('properties'); fillPropertySelectors();
+}
+
+async function reactivateProperty(id){
+  const p = state.properties.find(x=>x.id===id);
+  if(!p) return;
+  const {error} = await sb.from('properties').update({active:true, inactive_at:null}).eq('id', id);
+  if(error){ toast(error.message,'bad'); return; }
+  p.active = true; p.inactive_at = null;
+  toast(`✓ ${p.condo} ${p.unit} restored`);
+  renderTab('properties'); fillPropertySelectors();
 }
 
 // ----- Properties filter chip bar -----
@@ -13662,6 +13743,7 @@ function renderVacancies(){
   const cityFil = state.propCityFilter || [];
   const typeFil = state.propTypeFilter || [];
   const filteredProps = state.properties.filter(p=>{
+    if(p.active===false) return false;
     const cityOK = !cityFil.length || cityFil.includes(p.city || '__none__');
     const ptype  = String(p.property_type||'H2M').toUpperCase();
     const typeOK = !typeFil.length || typeFil.includes(ptype);
@@ -14421,25 +14503,29 @@ function _unitOpts(props, condo, selId){
     .map(p=>`<option value="${p.id}"${p.id===selId?' selected':''}>${esc(p.unit)}</option>`).join('');
 }
 function propPickerHTML(props, selId){
-  const sel = props.find(p=>p.id===selId);
+  // Hide Inactive properties from new picks — but keep the CURRENTLY
+  // selected one visible even if it's since been marked Inactive, so
+  // editing an existing record never silently loses its property.
+  const visible = props.filter(p=>p.active!==false || p.id===selId);
+  const sel = visible.find(p=>p.id===selId);
   const sc  = sel ? sel.condo : '';
   return `<div style="display:flex;gap:6px">` +
     `<select id="f_prop_condo" class="input prop-condo-sel" onchange="onPropCondoChange(this)">` +
-    `<option value="">— condo —</option>${_condoOpts(props,sc)}</select>` +
+    `<option value="">— condo —</option>${_condoOpts(visible,sc)}</select>` +
     `<select id="f_prop" class="input prop-unit-sel">` +
-    `<option value="">— unit —</option>${_unitOpts(props,sc,selId)}</select></div>`;
+    `<option value="">— unit —</option>${_unitOpts(visible,sc,selId)}</select></div>`;
 }
 function onPropCondoChange(sel){
   const us = sel.parentElement.querySelector('.prop-unit-sel');
   if(!us) return;
-  const units = sel.value ? state.properties.filter(p=>p.condo===sel.value) : [];
+  const units = sel.value ? state.properties.filter(p=>p.condo===sel.value && p.active!==false) : [];
   us.innerHTML = '<option value="">— unit —</option>' +
     units.map(p=>`<option value="${p.id}">${esc(p.unit)}</option>`).join('');
 }
 function onInlineCondoChange(sel, unitCls){
   const us = sel.closest('tr').querySelector('.'+unitCls);
   if(!us) return;
-  const units = sel.value ? state.properties.filter(p=>p.condo===sel.value) : [];
+  const units = sel.value ? state.properties.filter(p=>p.condo===sel.value && p.active!==false) : [];
   us.innerHTML = '<option value="">— unit —</option>' +
     units.map(p=>`<option value="${p.id}">${esc(p.unit)}</option>`).join('');
 }
