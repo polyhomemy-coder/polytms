@@ -6421,22 +6421,23 @@ function renderAdminDashboard(){
     .filter(x=>x.d!=null&&x.d>=0&&x.d<=90)
     .sort((a,b)=>a.d-b.d);
 
-  // Split into 3 non-overlapping workflow stages. "Moving Out (This Month)"
+  // Split into 4 non-overlapping workflow stages. "Moving Out (This Month)"
   // is decided by the CALENDAR month of the end date (however many days
   // that is — could be 1 day or 29 days away), so it always wins over the
-  // day-range buckets below; Confirming/Noticing only ever hold leases
-  // ending in a LATER month, split purely by days-left from today.
+  // day-range buckets below; Confirming/Noticing/Upcoming only ever hold
+  // leases ending in a LATER month, split purely by days-left from today.
   const _leaseToday = new Date(); _leaseToday.setHours(0,0,0,0);
   const _leaseCurY = _leaseToday.getFullYear(), _leaseCurM = _leaseToday.getMonth()+1;
-  const leaseMovingOut = [], leaseConfirming = [], leaseNoticing = [];
+  const leaseMovingOut = [], leaseConfirming = [], leaseNoticing = [], leaseUpcoming = [];
   leaseAlerts.forEach(({t,d})=>{
     const end = new Date(t.agreement_end); end.setHours(0,0,0,0);
     const isThisCalMonth = end.getFullYear()===_leaseCurY && (end.getMonth()+1)===_leaseCurM;
     if(isThisCalMonth) leaseMovingOut.push({t,d});
     else if(d>=1 && d<=30) leaseConfirming.push({t,d});
     else if(d>=31 && d<=60) leaseNoticing.push({t,d});
+    else if(d>=61 && d<=90) leaseUpcoming.push({t,d});
   });
-  const leaseBucketTotal = leaseMovingOut.length + leaseConfirming.length + leaseNoticing.length;
+  const leaseBucketTotal = leaseMovingOut.length + leaseConfirming.length + leaseNoticing.length + leaseUpcoming.length;
 
   // Vacant rooms
   const vacants=[];
@@ -6515,7 +6516,7 @@ function renderAdminDashboard(){
 
   const emptyMsg=msg=>`<p style="font-size:12px;color:var(--muted);padding:8px 0">${msg}</p>`;
 
-  const miniTh=(...cols)=>`<thead><tr>${cols.map(c=>`<th style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:0 8px 6px ${c.right?'0':'0'};text-align:${c.right?'right':'left'};white-space:nowrap">${c.label}</th>`).join('')}</tr></thead>`;
+  const miniTh=(...cols)=>`<thead><tr>${cols.map(c=>`<th style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:0 8px 6px ${c.right?'0':'0'};text-align:${c.center?'center':c.right?'right':'left'};white-space:nowrap${c.width?`;width:${c.width}px`:''}">${c.label}</th>`).join('')}</tr></thead>`;
 
   // ── Stat tile ─────────────────────────────────────────────────────────────
   const tile=(icon,label,val,color)=>`
@@ -6532,7 +6533,7 @@ function renderAdminDashboard(){
 
   // ── Mini table ────────────────────────────────────────────────────────────
   const tbl=(head,body)=>`<table style="width:100%;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
-  const td=(val,opts={})=>`<td style="padding:6px 8px 6px 0;border-bottom:1px solid var(--line);${opts.bold?'font-weight:700;':''}${opts.muted?'color:var(--muted);':''}${opts.right?'text-align:right;':''}${opts.color?'color:'+opts.color+';':''}white-space:${opts.wrap?'normal':'nowrap'}">${val}</td>`;
+  const td=(val,opts={})=>`<td style="padding:6px 8px 6px 0;border-bottom:1px solid var(--line);${opts.bold?'font-weight:700;':''}${opts.muted?'color:var(--muted);':''}${opts.center?'text-align:center;':opts.right?'text-align:right;':''}${opts.color?'color:'+opts.color+';':''}${opts.width?'width:'+opts.width+'px;':''}white-space:${opts.wrap?'normal':'nowrap'}">${val}</td>`;
 
   // ── View button helper ────────────────────────────────────────────────────
   const viewBtn = id => `<button class="p-1 rounded bg-[#EEF7F8] text-[color:var(--brand)]" onclick="openTenantView('${id}')" title="View tenant">${ICON.view}</button>`;
@@ -6782,24 +6783,39 @@ function renderAdminDashboard(){
   // admin-only tracking ticks — "Notified" (lease_notice_given) and
   // "Decision" (lease_decision: 'renew'/'move_out'/null) — which are plain
   // manual record-keeping, independent of the auto-computed day bucket.
+  // Fixed widths on the shared tick/action columns so they line up in
+  // the exact same spot across all 4 panels, even though each is its own
+  // independent <table> auto-sizing its other columns by content.
+  const _LEASE_NOTIFIED_W = 70, _LEASE_DECISION_W = 160, _LEASE_VIEW_W = 40;
+  const _leaseTh = extraCol => [
+    {label:'#'},{label:'Tenant'},{label:'Condo'},{label:'Unit'},{label:'Room'},{label:'City'},
+    {label:'End Date',right:true},{label:'Days Left',right:true},
+    ...(extraCol ? [{label:extraCol,right:true}] : []),
+    {label:'Notified',center:true,width:_LEASE_NOTIFIED_W},
+    {label:'Decision',center:true,width:_LEASE_DECISION_W},
+    {label:'',right:true,width:_LEASE_VIEW_W},
+  ];
   const _leaseRow = ({t,d}, i, col, extraCol)=>{
     const p=state.properties.find(x=>x.id===t.property_id);
     const noticeCb = `<input type="checkbox" ${t.lease_notice_given?'checked':''} onchange="toggleLeaseNotice('${t.id}', this.checked)" style="width:15px;height:15px;accent-color:#007B8A;cursor:pointer" title="Tick once the tenant has been notified">`;
     const isRenew = t.lease_decision==='renew', isMoveOut = t.lease_decision==='move_out';
-    const decisionBtns = `<div style="display:flex;gap:4px;justify-content:flex-end">
+    const decisionBtns = `<div style="display:flex;gap:4px;justify-content:center">
       <button type="button" onclick="setLeaseDecision('${t.id}','renew')" title="Tenant decided to renew" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;border:1px solid ${isRenew?'#047857':'#D1D5DB'};background:${isRenew?'#D1FAE5':'#fff'};color:${isRenew?'#047857':'#9CA3AF'}">✅ Renew</button>
       <button type="button" onclick="setLeaseDecision('${t.id}','move_out')" title="Tenant decided to move out" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;border:1px solid ${isMoveOut?'#B91C1C':'#D1D5DB'};background:${isMoveOut?'#FEE2E2':'#fff'};color:${isMoveOut?'#B91C1C':'#9CA3AF'}">🚪 Move Out</button>
     </div>`;
     return `<tr>
       ${td(i+1,{muted:true})}
       ${td(esc(t.name||'—'),{bold:true})}
-      ${td((p?esc(p.condo+' '+p.unit):'—')+' · <b>'+esc(t.room_code||'?')+'</b>',{muted:true,wrap:true})}
+      ${td(p?esc(p.condo):'—',{muted:true})}
+      ${td(p?esc(p.unit):'—',{muted:true})}
+      ${td(esc(t.room_code||'—'),{muted:true})}
+      ${td(p?.city?`<span style="font-size:11px;padding:2px 7px;border-radius:6px;background:${p.city==='JB'?'#EEF7F8':'#F3F4F6'};color:var(--ink)">${esc(p.city)}</span>`:'—')}
       ${td(t.agreement_end?fmtDate(t.agreement_end):'—',{right:true})}
       ${td(`<b>${d===0?'TODAY!':d+'d'}</b>`,{right:true,color:col})}
       ${extraCol!==undefined ? td(extraCol,{right:true,muted:true}) : ''}
-      ${td(noticeCb,{right:true})}
-      ${td(decisionBtns,{right:true})}
-      ${td(viewBtn(t.id),{right:true})}
+      ${td(noticeCb,{center:true,width:_LEASE_NOTIFIED_W})}
+      ${td(decisionBtns,{center:true,width:_LEASE_DECISION_W})}
+      ${td(viewBtn(t.id),{right:true,width:_LEASE_VIEW_W})}
     </tr>`;
   };
 
@@ -6807,7 +6823,7 @@ function renderAdminDashboard(){
     ${secHead('🚚','Moving Out (This Month)',leaseMovingOut.length,'background:#FEE2E2;color:#B91C1C')}
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Lease ends this calendar month — no more time to decide, plan for move-out or last-minute renewal.</div>
     ${leaseMovingOut.length===0 ? emptyMsg('No leases ending this month ✓') : tbl(
-      miniTh({label:'#'},{label:'Tenant'},{label:'Property · Room'},{label:'End Date',right:true},{label:'Days Left',right:true},{label:'Notified',right:true},{label:'Decision',right:true},{label:'',right:true}),
+      miniTh(..._leaseTh()),
       leaseMovingOut.map(({t,d},i)=>_leaseRow({t,d},i,'#B91C1C')).join('')
     )}`);
 
@@ -6815,7 +6831,7 @@ function renderAdminDashboard(){
     ${secHead('🤝','Confirming (1–30 Days)',leaseConfirming.length,'background:#FEF3C7;color:#92400E')}
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Tenant needs to confirm — renewing, or moving out?</div>
     ${leaseConfirming.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
-      miniTh({label:'#'},{label:'Tenant'},{label:'Property · Room'},{label:'End Date',right:true},{label:'Days Left',right:true},{label:'Notified',right:true},{label:'Decision',right:true},{label:'',right:true}),
+      miniTh(..._leaseTh()),
       leaseConfirming.map(({t,d},i)=>_leaseRow({t,d},i,'#92400E')).join('')
     )}`);
 
@@ -6823,7 +6839,7 @@ function renderAdminDashboard(){
     ${secHead('📢','Noticing (31–60 Days)',leaseNoticing.length,'background:#DBEAFE;color:#1D4ED8')}
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Notify tenant the tenancy is ending soon — they need to decide renew or not by the date shown.</div>
     ${leaseNoticing.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
-      miniTh({label:'#'},{label:'Tenant'},{label:'Property · Room'},{label:'End Date',right:true},{label:'Days Left',right:true},{label:'Decide By',right:true},{label:'Notified',right:true},{label:'Decision',right:true},{label:'',right:true}),
+      miniTh(..._leaseTh('Decide By')),
       leaseNoticing.map(({t,d},i)=>{
         const end = new Date(t.agreement_end);
         const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
@@ -6831,7 +6847,15 @@ function renderAdminDashboard(){
       }).join('')
     )}`);
 
-  const paneLeases = `<div style="display:flex;flex-direction:column;gap:16px">${paneLeaseMovingOut}${paneLeaseConfirming}${paneLeaseNoticing}</div>`;
+  const paneLeaseUpcoming = panel(`
+    ${secHead('🔭','Upcoming (61–90 Days)',leaseUpcoming.length,'background:#EDE9FE;color:#6D28D9')}
+    <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Early heads-up — nothing to action yet, these will move into Noticing in due course.</div>
+    ${leaseUpcoming.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
+      miniTh(..._leaseTh()),
+      leaseUpcoming.map(({t,d},i)=>_leaseRow({t,d},i,'#6D28D9')).join('')
+    )}`);
+
+  const paneLeases = `<div style="display:flex;flex-direction:column;gap:16px">${paneLeaseMovingOut}${paneLeaseConfirming}${paneLeaseNoticing}${paneLeaseUpcoming}</div>`;
 
   const paneVacant = panel(`
     ${secHead('🏠','Vacant Rooms',vacants.length,'background:#FEE2E2;color:#B91C1C')}
