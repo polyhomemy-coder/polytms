@@ -6793,10 +6793,10 @@ function renderAdminDashboard(){
   // rather than adding to the row), so Condo onward starts at the exact
   // same x in every panel whether or not Decide By exists. That keeps the
   // table's total width constant across all 4 panels too.
-  const _LEASE_NUM_W=26, _LEASE_TENANT_BLOCK_W=230, _LEASE_DECIDEBY_W=90,
-        _LEASE_CONDO_W=80, _LEASE_UNIT_W=74, _LEASE_ROOM_W=44, _LEASE_CITY_W=44,
-        _LEASE_END_W=80, _LEASE_DAYS_W=80,
-        _LEASE_COPY_W=42, _LEASE_NOTIFIED_W=72, _LEASE_DECISION_W=155, _LEASE_VIEW_W=38;
+  const _LEASE_NUM_W=29, _LEASE_TENANT_BLOCK_W=253, _LEASE_DECIDEBY_W=99,
+        _LEASE_CONDO_W=88, _LEASE_UNIT_W=81, _LEASE_ROOM_W=48, _LEASE_CITY_W=48,
+        _LEASE_END_W=88, _LEASE_DAYS_W=88,
+        _LEASE_COPY_W=46, _LEASE_NOTIFIED_W=79, _LEASE_DECISION_W=171, _LEASE_VIEW_W=42;
   const _LEASE_TOTAL_W = _LEASE_NUM_W+_LEASE_TENANT_BLOCK_W+_LEASE_CONDO_W+_LEASE_UNIT_W+_LEASE_ROOM_W+_LEASE_CITY_W
     +_LEASE_END_W+_LEASE_DAYS_W+_LEASE_COPY_W+_LEASE_NOTIFIED_W+_LEASE_DECISION_W+_LEASE_VIEW_W;
   const _leaseTbl = (head,body)=>`<table style="width:${_LEASE_TOTAL_W}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
