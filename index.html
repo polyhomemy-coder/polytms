@@ -9552,11 +9552,11 @@ function openEditMoveInTemplateModal(){
 // (see openEditMoveOutTemplateModal / state.messageTemplates) filled in
 // with {{TOKENS}} computed from the SAME computeLastMonthProRate() the
 // Movements table uses, so the numbers can never drift from what's shown.
-const DEFAULT_MOVE_OUT_TEMPLATE = `👋 Hi {{NAME}},
+const DEFAULT_MOVE_OUT_TEMPLATE = `👋 Hey {{NAME}},
 
-So, we've confirmed you'll be moving out next month, on *{{MOVE_OUT_DAY}} {{MOVE_OUT_MONTH_FULL}}*.
+So, you'll be moving out next month, on {{MOVE_OUT_DAY}} {{MOVE_OUT_MONTH_FULL}}
 
-Your {{MOVE_OUT_MONTH_FULL}} rental (your last month) will be:
+Your {{MOVE_OUT_MONTH_FULL}} rental (last month) will be:
 
 *RM {{TOTAL}} ONLY*
 
@@ -9564,7 +9564,16 @@ Your {{MOVE_OUT_MONTH_FULL}} rental (your last month) will be:
 * {{CARPARK_LINE}}{{CARPARK2_LINE}}
 * TOTAL: RM{{TOTAL}}
 
-Payment still *1ˢᵗ - 7ᵗʰ* as usual ya 😊`;
+Payment still 1ˢᵗ - 7ᵗʰ as usual ya 😊
+
+————————————————
+
+*PLEASE NOTE THAT*
+
+* U can no longer stay after {{MOVE_OUT_DAY}} {{MOVE_OUT_MONTH_FULL}}
+* We need to plan for the next tenant
+* Pls pay full month rental RM {{ROOM_FULL}}
+* If u still uncertain which day u may move out`;
 
 const MOVE_OUT_TEMPLATE_TOKENS = [
   ['{{NAME}}', "Tenant's name"],
