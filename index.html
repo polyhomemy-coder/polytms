@@ -6877,6 +6877,12 @@ function renderAdminDashboard(){
       formulaCell=td(formulaLines,{right:true});
       proRateCell=td(`<b style="color:${col}">RM ${clean(displayTotal)}</b>`,{right:true});
     }
+    // Move-in rows with an actual pro-rate get a "Copy Message" button that
+    // builds the WhatsApp prorate notice from this SAME pr object, so the
+    // message text can never disagree with what's shown in this row.
+    const copyBtn = (isIn && pr && pr.total>0)
+      ? `<button class="p-1.5 rounded" style="background:#DCF8C6;color:#075E54" onclick="copyMoveInMessage('${t.id}')" title="Copy message">📋</button>`
+      : '';
     return `<tr>
       ${td(i+1,{muted:true})}
       ${td(esc(t.name||'—'),{bold:true})}
@@ -6886,7 +6892,7 @@ function renderAdminDashboard(){
       ${td(p?.city?`<span style="font-size:11px;padding:2px 7px;border-radius:6px;background:${p.city==='JB'?'#EEF7F8':'#F3F4F6'};color:var(--ink)">${esc(p.city)}</span>`:'—')}
       ${td(dateStr?fmtDate(dateStr):'—',{color:isIn?'#065F46':'#B91C1C'})}
       ${rentalCell}${formulaCell}${proRateCell}
-      ${td(viewBtn(t.id),{right:true})}
+      ${td(viewBtn(t.id)+copyBtn,{right:true})}
     </tr>`;
   };
   const moveTh = isIn => miniTh({label:'#'},{label:'Tenant'},{label:'Condo'},{label:'Unit'},{label:'Room'},{label:'City'},{label:isIn?'Move In':'Move Out'},{label:'Rental/mo',right:true},{label:'Formula',right:true},{label:'Pro-Rate',right:true},{label:'',right:true});
@@ -9296,6 +9302,128 @@ function computeLastMonthProRate(tenant){
     carpark2Full: cp2Full, sameCarpark2: sameCp2, carpark2Share: cp2,
     total,
   };
+}
+
+// Builds the WhatsApp pro-rate notice for a MOVE-IN tenant, personalised
+// with their name/dates/amounts — all pulled from the SAME
+// computeFirstMonthProRate() / computeLastMonthProRate() helpers the
+// Movements table itself uses, so this message can never show a number
+// that disagrees with what's on screen. Returns null when there's nothing
+// to explain (tenant moved in on the 1st — no pro-rate, no swap).
+function buildMoveInWhatsAppMessage(t){
+  const pr = computeFirstMonthProRate(t);
+  if(!pr || !(pr.total>0)) return null;
+  const clean = n => n%1===0 ? n.toLocaleString('en-MY') : n.toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+  const moveInMonthFull = MONTHS_FULL[pr.moveInMonth-1];
+  const moveInMonthAbbr = MONTHS[pr.moveInMonth-1];
+  // pr.moveInMonth is already 1-indexed, so handing it straight to `new
+  // Date(y, m, 1)` (which takes a 0-indexed month) lands one month later —
+  // exactly the "swap" month this notice is about. JS rolls the year over
+  // automatically when moveInMonth is 12 (December).
+  const nextDate = new Date(pr.moveInYear, pr.moveInMonth, 1);
+  const nextMonthFull = MONTHS_FULL[nextDate.getMonth()];
+  const nextMonthAbbr = MONTHS[nextDate.getMonth()];
+
+  // Carpark breakdown lines — mirrors buildProRow()'s on-screen logic
+  // (including the cross-property share calc) so these can't drift apart.
+  let cpLine = '🚗 Car Park: RM0';
+  if(t.carpark && pr.carparkFull>0){
+    const share = pr.sameCarpark ? pr.carparkShare : Math.ceil(pr.carparkFull * pr.ratio);
+    cpLine = `🚗 Car Park: RM${clean(pr.carparkFull)} ÷ ${pr.daysInMonth} × ${pr.daysOccupied} days = RM${clean(share)}`;
+  }
+  let cp2Line = '';
+  if(t.carpark2 && pr.carpark2Full>0){
+    const share2 = pr.sameCarpark2 ? pr.carpark2Share : Math.ceil(pr.carpark2Full * pr.ratio);
+    cp2Line = `\n* 🚗 Car Park 2: RM${clean(pr.carpark2Full)} ÷ ${pr.daysInMonth} × ${pr.daysOccupied} days = RM${clean(share2)}`;
+  }
+  const total = pr.roomShare
+    + (t.carpark  && pr.carparkFull>0  ? (pr.sameCarpark  ? pr.carparkShare  : Math.ceil(pr.carparkFull  * pr.ratio)) : 0)
+    + (t.carpark2 && pr.carpark2Full>0 ? (pr.sameCarpark2 ? pr.carpark2Share : Math.ceil(pr.carpark2Full * pr.ratio)) : 0);
+
+  // Month-by-month summary across the whole tenancy, when we know the end
+  // date. Move-in month shows the FULL rent actually collected that month
+  // (it's the advance); the swap month carries the pro-rate instead; every
+  // month after that is full rent, except the final month if the tenancy
+  // ends mid-month (computeLastMonthProRate).
+  let summaryBlock = '';
+  if(t.agreement_end){
+    const fullRent = Number(t.room_rental||0)
+      + (t.carpark  ? Number(t.carpark_rental||0)  : 0)
+      + (t.carpark2 ? Number(t.carpark2_rental||0) : 0);
+    const endD = parseISODateLocal(t.agreement_end);
+    if(!isNaN(endD)){
+      const lastPr = computeLastMonthProRate(t);
+      const lines = [];
+      let cursor = new Date(pr.moveInYear, pr.moveInMonth-1, 1);
+      const endCursor = new Date(endD.getFullYear(), endD.getMonth(), 1);
+      let guard = 0;
+      while(cursor <= endCursor && guard < 60){
+        guard++;
+        const cy = cursor.getFullYear(), cm = cursor.getMonth();
+        const isMoveInMonth = (cy===pr.moveInYear && cm===pr.moveInMonth-1);
+        const isSwapMonth   = (cy===nextDate.getFullYear() && cm===nextDate.getMonth());
+        const isLastMonth   = (cy===endD.getFullYear() && cm===endD.getMonth());
+        let amt = fullRent, tag = '';
+        if(isMoveInMonth){ amt = fullRent; }
+        else if(isSwapMonth){ amt = total; tag = ' (Prorate)'; }
+        else if(isLastMonth && lastPr && lastPr.total>0){ amt = lastPr.total; tag = ' (Prorate)'; }
+        lines.push(`${MONTHS[cm]} ${cy} - RM ${clean(amt)}${tag}`);
+        cursor = new Date(cy, cm+1, 1);
+      }
+      summaryBlock = `\n\n————————————————\n\n*Your Rental Summary*\n${lines.join('\n')}`;
+    }
+  }
+
+  return `👋 Hi ${t.name||'there'}, good day!
+
+*📢 ${nextMonthFull.toUpperCase()}*
+
+*you will pay rental*
+
+*RM ${clean(total)} ONLY*
+
+————————————————
+
+*✅ ${moveInMonthFull} U Pay*
+* Move-in date: ${pr.startDay} ${moveInMonthFull}
+* Paid: Full month rental
+* Treated as: Advance rental for ${nextMonthFull}
+
+*✅ ${nextMonthFull} U Pay*
+* Swap rental months (${moveInMonthAbbr} 🔄 ${nextMonthAbbr})
+* ${nextMonthFull} payment covers: ${pr.startDay}–${pr.daysInMonth} ${moveInMonthFull} (${pr.daysOccupied} days)
+
+*💰 What is RM ${clean(total)} ?*
+* ${pr.startDay} ${moveInMonthAbbr} - ${pr.daysInMonth} ${moveInMonthAbbr} = ${pr.daysOccupied} days
+* 🏠 Room: RM${clean(pr.roomFull)} ÷ ${pr.daysInMonth} × ${pr.daysOccupied} days = RM${clean(pr.roomShare)}
+* ${cpLine}${cp2Line}
+* TOTAL PAYABLE: RM${clean(total)}
+
+*📌 WHY PRORATE?*
+* Standardise rental collection for all tenants
+* All tenant pay rental on
+* *1ˢᵗ day - 7ᵗʰ day* every month${summaryBlock}
+
+————————————————
+
+*REMEMBER*
+your rental payment is *1ˢᵗ - 7ᵗʰ* every month ya`;
+}
+
+// Copies the move-in pro-rate WhatsApp message to the clipboard — paste it
+// straight into a WhatsApp chat with the tenant.
+async function copyMoveInMessage(tenantId){
+  const t = (state.tenants||[]).find(x=>x.id===tenantId);
+  if(!t) return;
+  const msg = buildMoveInWhatsAppMessage(t);
+  if(!msg){ toast('No pro-rate for this move-in (moved in on the 1st) — nothing to copy','warn'); return; }
+  try {
+    await navigator.clipboard.writeText(msg);
+    toast(`✅ Copied message for ${t.name||'tenant'} — paste it in WhatsApp`);
+  } catch(e){
+    toast('Copy failed — clipboard blocked by browser','bad');
+  }
 }
 
 // Builds the rental_payments insert rows for a first/last-month pro-rate
