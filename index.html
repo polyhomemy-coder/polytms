@@ -6545,7 +6545,7 @@ function renderAdminDashboard(){
     {id:'overview',  label:'📊 Overview'},
     {id:'unpaid',    label:'💸 Unpaid'+badge(unpaidRows.length, true)},
     {id:'leases',    label:'⏰ Leases'+badge(leaseBucketTotal, leaseMovingOut.length>0||leaseConfirming.length>0)},
-    {id:'movements', label:'📦 Movements'+badge(moveIns.length+moveOuts.length, false)},
+    {id:'movements', label:'📦 Prorate'+badge(moveIns.length+moveOuts.length, false)},
     {id:'vacant',    label:'🏠 Vacant'+badge(vacants.length, vacants.length>0)},
     {id:'carpark',   label:'🚗 Carpark'+badge(carparkList.length, false)},
     {id:'signoff',   label:'📋 Sign-off'+badge(reportPending.length, reportPending.length>0)},
@@ -6648,7 +6648,7 @@ function renderAdminDashboard(){
       ${tile('⏰','Expiring ≤90d',leaseAlerts.length,leaseAlerts.length?'#92400E':'var(--brand)')}
       ${tile('🚗','Carpark',carparkList.length,'var(--brand)')}
       ${tile('📱','iSewa Pending',iSewaCount,iSewaCount?'#0E7490':'var(--brand)')}
-      ${tile('📦','Movements',moveIns.length+moveOuts.length,'var(--brand)')}
+      ${tile('📦','Prorate',moveIns.length+moveOuts.length,'var(--brand)')}
       ${tile('📋','Sign-off Pending',reportPending.length,reportPending.length?'#92400E':'var(--brand)')}
     </div>
 
@@ -7023,7 +7023,7 @@ function renderAdminDashboard(){
   };
   const moveTh = isIn => miniTh({label:'#'},{label:'Tenant'},{label:'Condo'},{label:'Unit'},{label:'Room'},{label:'City'},{label:isIn?'Move In':'Move Out'},{label:'Rental/mo',right:true},{label:'Formula',right:true},{label:'Pro-Rate',right:true},{label:'',right:true});
   const paneMovements = panel(`
-    ${secHead('📦','Movements This Month',moveIns.length+moveOuts.length)}
+    ${secHead('📦','Prorate This Month',moveIns.length+moveOuts.length)}
     ${moveIns.length===0&&moveOuts.length===0 ? emptyMsg('No move-ins or move-outs recorded this month') : ''}
     ${moveIns.length ? `
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
@@ -20245,7 +20245,7 @@ const TAB_ACCESS_LABELS = {
 };
 const SUBTAB_ACCESS_LABELS = {
   admin: {
-    overview:'Overview', unpaid:'Unpaid', leases:'Leases', movements:'Movements',
+    overview:'Overview', unpaid:'Unpaid', leases:'Leases', movements:'Prorate',
     vacant:'Vacant', carpark:'Carpark', signoff:'Sign-off', utilities:'Utilities',
     track:'Payment Track', users:'Owner Login', notices:'Notices', backup:'Backup',
   },
