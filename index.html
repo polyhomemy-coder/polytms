@@ -6787,41 +6787,36 @@ function renderAdminDashboard(){
   // table-layout:fixed, so a long tenant name in one panel can never push
   // later columns out of alignment with the same columns in another panel
   // — each independent <table> renders them at the exact same pixel
-  // offset. "Decide By" (only present in the Noticing panel) sits right
-  // after Tenant/before Condo — and TENANT_BLOCK_W is a fixed budget split
-  // between Tenant and Decide By (Decide By borrows its width FROM Tenant
-  // rather than adding to the row), so Condo onward starts at the exact
-  // same x in every panel whether or not Decide By exists. That keeps the
-  // table's total width constant across all 4 panels too.
-  const _LEASE_NUM_W=30, _LEASE_TENANT_BLOCK_W=266, _LEASE_DECIDEBY_W=104,
+  // offset. "Decide By" (end date minus 30 days — computable for ANY
+  // tenant, not just Noticing-stage ones) is now shown in all 4 panels, so
+  // every panel has the identical column set and everything lines up.
+  const _LEASE_NUM_W=30, _LEASE_TENANT_W=162, _LEASE_DECIDEBY_W=104, _LEASE_DECIDEBY_GAP_W=56,
         _LEASE_CONDO_W=92, _LEASE_UNIT_W=85, _LEASE_ROOM_W=50, _LEASE_CITY_W=50,
         _LEASE_END_W=92, _LEASE_DAYS_W=92,
         _LEASE_COPY_W=48, _LEASE_NOTIFIED_W=83, _LEASE_DECISION_W=180, _LEASE_VIEW_W=44;
-  const _LEASE_TOTAL_W = _LEASE_NUM_W+_LEASE_TENANT_BLOCK_W+_LEASE_CONDO_W+_LEASE_UNIT_W+_LEASE_ROOM_W+_LEASE_CITY_W
+  const _LEASE_TOTAL_W = _LEASE_NUM_W+_LEASE_TENANT_W+_LEASE_DECIDEBY_W+_LEASE_DECIDEBY_GAP_W
+    +_LEASE_CONDO_W+_LEASE_UNIT_W+_LEASE_ROOM_W+_LEASE_CITY_W
     +_LEASE_END_W+_LEASE_DAYS_W+_LEASE_COPY_W+_LEASE_NOTIFIED_W+_LEASE_DECISION_W+_LEASE_VIEW_W;
-  // Extra breathing room requested specifically between "Decide By" and
-  // "Condo" (Noticing panel only) — a dedicated blank spacer column, 5% of
-  // the table's total width, inserted between them. It only widens the
-  // Noticing table itself; it doesn't affect the other 3 panels.
-  const _LEASE_DECIDEBY_GAP_W = Math.round(_LEASE_TOTAL_W * 0.05);
-  const _leaseTbl = (head,body,extraW)=>`<table style="width:${_LEASE_TOTAL_W+(extraW||0)}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
-  const _leaseTh = extraCol => {
-    const tenantW = extraCol ? (_LEASE_TENANT_BLOCK_W - _LEASE_DECIDEBY_W) : _LEASE_TENANT_BLOCK_W;
-    return [
-      {label:'#',width:_LEASE_NUM_W},{label:'Tenant',width:tenantW},
-      ...(extraCol ? [{label:extraCol,right:true,width:_LEASE_DECIDEBY_W},{label:'',width:_LEASE_DECIDEBY_GAP_W}] : []),
-      {label:'Condo',width:_LEASE_CONDO_W},{label:'Unit',width:_LEASE_UNIT_W},
-      {label:'Room',width:_LEASE_ROOM_W},{label:'City',width:_LEASE_CITY_W},
-      {label:'End Date',right:true,width:_LEASE_END_W},{label:'Days Left',right:true,width:_LEASE_DAYS_W},
-      {label:'Copy',center:true,width:_LEASE_COPY_W},
-      {label:'Notified',center:true,width:_LEASE_NOTIFIED_W},
-      {label:'Decision',center:true,width:_LEASE_DECISION_W},
-      {label:'',right:true,width:_LEASE_VIEW_W},
-    ];
-  };
-  const _leaseRow = ({t,d}, i, col, extraCol, copyFn)=>{
+  const _leaseTbl = (head,body)=>`<table style="width:${_LEASE_TOTAL_W}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
+  const _leaseTh = () => [
+    {label:'#',width:_LEASE_NUM_W},{label:'Tenant',width:_LEASE_TENANT_W},
+    {label:'Decide By',right:true,width:_LEASE_DECIDEBY_W},{label:'',width:_LEASE_DECIDEBY_GAP_W},
+    {label:'Condo',width:_LEASE_CONDO_W},{label:'Unit',width:_LEASE_UNIT_W},
+    {label:'Room',width:_LEASE_ROOM_W},{label:'City',width:_LEASE_CITY_W},
+    {label:'End Date',right:true,width:_LEASE_END_W},{label:'Days Left',right:true,width:_LEASE_DAYS_W},
+    {label:'Copy',center:true,width:_LEASE_COPY_W},
+    {label:'Notified',center:true,width:_LEASE_NOTIFIED_W},
+    {label:'Decision',center:true,width:_LEASE_DECISION_W},
+    {label:'',right:true,width:_LEASE_VIEW_W},
+  ];
+  const _leaseRow = ({t,d}, i, col, copyFn)=>{
     const p=state.properties.find(x=>x.id===t.property_id);
-    const tenantW = extraCol!==undefined ? (_LEASE_TENANT_BLOCK_W - _LEASE_DECIDEBY_W) : _LEASE_TENANT_BLOCK_W;
+    let decideByStr = '—';
+    if(t.agreement_end){
+      const end = new Date(t.agreement_end);
+      const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
+      decideByStr = fmtDate(decideBy);
+    }
     const noticeCb = `<input type="checkbox" ${t.lease_notice_given?'checked':''} onchange="toggleLeaseNotice('${t.id}', this.checked)" style="width:15px;height:15px;accent-color:#007B8A;cursor:pointer" title="Tick once the tenant has been notified">`;
     const isRenew = t.lease_decision==='renew', isMoveOut = t.lease_decision==='move_out';
     const decisionBtns = `<div style="display:flex;gap:4px;justify-content:center">
@@ -6833,8 +6828,9 @@ function renderAdminDashboard(){
       : '';
     return `<tr>
       ${td(i+1,{muted:true,width:_LEASE_NUM_W})}
-      ${td(esc(t.name||'—'),{bold:true,width:tenantW,ellipsis:true})}
-      ${extraCol!==undefined ? td(extraCol,{right:true,muted:true,width:_LEASE_DECIDEBY_W})+td('',{width:_LEASE_DECIDEBY_GAP_W}) : ''}
+      ${td(esc(t.name||'—'),{bold:true,width:_LEASE_TENANT_W,ellipsis:true})}
+      ${td(decideByStr,{right:true,muted:true,width:_LEASE_DECIDEBY_W})}
+      ${td('',{width:_LEASE_DECIDEBY_GAP_W})}
       ${td(p?esc(p.condo):'—',{muted:true,width:_LEASE_CONDO_W,ellipsis:true})}
       ${td(p?esc(p.unit):'—',{muted:true,width:_LEASE_UNIT_W,ellipsis:true})}
       ${td(esc(t.room_code||'—'),{muted:true,width:_LEASE_ROOM_W})}
@@ -6864,7 +6860,7 @@ function renderAdminDashboard(){
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Tenant needs to confirm — renewing, or moving out? Use 📋 to send a reminder if they haven't responded.</div>
     ${leaseConfirming.length===0 ? emptyMsg('No leases in this window ✓') : _leaseTbl(
       miniTh(..._leaseTh()),
-      leaseConfirming.map(({t,d},i)=>_leaseRow({t,d},i,'#92400E',undefined,'copyLeaseReminderMessage')).join('')
+      leaseConfirming.map(({t,d},i)=>_leaseRow({t,d},i,'#92400E','copyLeaseReminderMessage')).join('')
     )}`);
 
   const paneLeaseNoticing = panel(`
@@ -6874,13 +6870,8 @@ function renderAdminDashboard(){
     </div>
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Notify tenant the tenancy is ending soon — they need to decide renew or not by the date shown.</div>
     ${leaseNoticing.length===0 ? emptyMsg('No leases in this window ✓') : _leaseTbl(
-      miniTh(..._leaseTh('Decide By')),
-      leaseNoticing.map(({t,d},i)=>{
-        const end = new Date(t.agreement_end);
-        const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
-        return _leaseRow({t,d},i,'#1D4ED8',fmtDate(decideBy),'copyLeaseNoticeMessage');
-      }).join(''),
-      _LEASE_DECIDEBY_GAP_W
+      miniTh(..._leaseTh()),
+      leaseNoticing.map(({t,d},i)=>_leaseRow({t,d},i,'#1D4ED8','copyLeaseNoticeMessage')).join('')
     )}`);
 
   const paneLeaseUpcoming = panel(`
