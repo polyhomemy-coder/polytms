@@ -6421,6 +6421,23 @@ function renderAdminDashboard(){
     .filter(x=>x.d!=null&&x.d>=0&&x.d<=90)
     .sort((a,b)=>a.d-b.d);
 
+  // Split into 3 non-overlapping workflow stages. "Moving Out (This Month)"
+  // is decided by the CALENDAR month of the end date (however many days
+  // that is — could be 1 day or 29 days away), so it always wins over the
+  // day-range buckets below; Confirming/Noticing only ever hold leases
+  // ending in a LATER month, split purely by days-left from today.
+  const _leaseToday = new Date(); _leaseToday.setHours(0,0,0,0);
+  const _leaseCurY = _leaseToday.getFullYear(), _leaseCurM = _leaseToday.getMonth()+1;
+  const leaseMovingOut = [], leaseConfirming = [], leaseNoticing = [];
+  leaseAlerts.forEach(({t,d})=>{
+    const end = new Date(t.agreement_end); end.setHours(0,0,0,0);
+    const isThisCalMonth = end.getFullYear()===_leaseCurY && (end.getMonth()+1)===_leaseCurM;
+    if(isThisCalMonth) leaseMovingOut.push({t,d});
+    else if(d>=1 && d<=30) leaseConfirming.push({t,d});
+    else if(d>=31 && d<=60) leaseNoticing.push({t,d});
+  });
+  const leaseBucketTotal = leaseMovingOut.length + leaseConfirming.length + leaseNoticing.length;
+
   // Vacant rooms
   const vacants=[];
   props.forEach(p=>{
@@ -6526,7 +6543,7 @@ function renderAdminDashboard(){
   const tabs = [
     {id:'overview',  label:'📊 Overview'},
     {id:'unpaid',    label:'💸 Unpaid'+badge(unpaidRows.length, true)},
-    {id:'leases',    label:'⏰ Leases'+badge(leaseAlerts.length, leaseAlerts.some(x=>x.d<=30))},
+    {id:'leases',    label:'⏰ Leases'+badge(leaseBucketTotal, leaseMovingOut.length>0||leaseConfirming.length>0)},
     {id:'movements', label:'📦 Movements'+badge(moveIns.length+moveOuts.length, false)},
     {id:'vacant',    label:'🏠 Vacant'+badge(vacants.length, vacants.length>0)},
     {id:'carpark',   label:'🚗 Carpark'+badge(carparkList.length, false)},
@@ -6761,24 +6778,60 @@ function renderAdminDashboard(){
       }).join('')
     )}`);
 
-  const paneLeases = panel(`
-    ${secHead('⏰','Lease Alerts — Expiring within 90 days',leaseAlerts.length,'background:#FEF3C7;color:#92400E')}
-    ${leaseAlerts.length===0 ? emptyMsg('No leases expiring within 90 days ✓') : tbl(
-      miniTh({label:'#'},{label:'Tenant'},{label:'Property · Room'},{label:'End Date',right:true},{label:'Days Left',right:true},{label:'',right:true}),
-      leaseAlerts.map(({t,d},i)=>{
-        const p=state.properties.find(x=>x.id===t.property_id);
-        const bg=d<=14?'rgba(254,226,226,.5)':d<=30?'rgba(254,243,199,.5)':'';
-        const col=d<=14?'#B91C1C':d<=30?'#92400E':'#047857';
-        return `<tr style="background:${bg}">
-          ${td(i+1,{muted:true})}
-          ${td(esc(t.name||'—'),{bold:true})}
-          ${td((p?esc(p.condo+' '+p.unit):'—')+' · <b>'+esc(t.room_code||'?')+'</b>',{muted:true,wrap:true})}
-          ${td(t.agreement_end?fmtDate(t.agreement_end):'—',{right:true})}
-          ${td(`<b>${d===0?'TODAY!':d+'d'}</b>`,{right:true,color:col})}
-          ${td(viewBtn(t.id),{right:true})}
-        </tr>`;
+  // Generic row-builder shared by all 3 lease panels below. Adds the two
+  // admin-only tracking ticks — "Notified" (lease_notice_given) and
+  // "Decision" (lease_decision: 'renew'/'move_out'/null) — which are plain
+  // manual record-keeping, independent of the auto-computed day bucket.
+  const _leaseRow = ({t,d}, i, col, extraCol)=>{
+    const p=state.properties.find(x=>x.id===t.property_id);
+    const noticeCb = `<input type="checkbox" ${t.lease_notice_given?'checked':''} onchange="toggleLeaseNotice('${t.id}', this.checked)" style="width:15px;height:15px;accent-color:#007B8A;cursor:pointer" title="Tick once the tenant has been notified">`;
+    const isRenew = t.lease_decision==='renew', isMoveOut = t.lease_decision==='move_out';
+    const decisionBtns = `<div style="display:flex;gap:4px;justify-content:flex-end">
+      <button type="button" onclick="setLeaseDecision('${t.id}','renew')" title="Tenant decided to renew" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;border:1px solid ${isRenew?'#047857':'#D1D5DB'};background:${isRenew?'#D1FAE5':'#fff'};color:${isRenew?'#047857':'#9CA3AF'}">✅ Renew</button>
+      <button type="button" onclick="setLeaseDecision('${t.id}','move_out')" title="Tenant decided to move out" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;border:1px solid ${isMoveOut?'#B91C1C':'#D1D5DB'};background:${isMoveOut?'#FEE2E2':'#fff'};color:${isMoveOut?'#B91C1C':'#9CA3AF'}">🚪 Move Out</button>
+    </div>`;
+    return `<tr>
+      ${td(i+1,{muted:true})}
+      ${td(esc(t.name||'—'),{bold:true})}
+      ${td((p?esc(p.condo+' '+p.unit):'—')+' · <b>'+esc(t.room_code||'?')+'</b>',{muted:true,wrap:true})}
+      ${td(t.agreement_end?fmtDate(t.agreement_end):'—',{right:true})}
+      ${td(`<b>${d===0?'TODAY!':d+'d'}</b>`,{right:true,color:col})}
+      ${extraCol!==undefined ? td(extraCol,{right:true,muted:true}) : ''}
+      ${td(noticeCb,{right:true})}
+      ${td(decisionBtns,{right:true})}
+      ${td(viewBtn(t.id),{right:true})}
+    </tr>`;
+  };
+
+  const paneLeaseMovingOut = panel(`
+    ${secHead('🚚','Moving Out (This Month)',leaseMovingOut.length,'background:#FEE2E2;color:#B91C1C')}
+    <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Lease ends this calendar month — no more time to decide, plan for move-out or last-minute renewal.</div>
+    ${leaseMovingOut.length===0 ? emptyMsg('No leases ending this month ✓') : tbl(
+      miniTh({label:'#'},{label:'Tenant'},{label:'Property · Room'},{label:'End Date',right:true},{label:'Days Left',right:true},{label:'Notified',right:true},{label:'Decision',right:true},{label:'',right:true}),
+      leaseMovingOut.map(({t,d},i)=>_leaseRow({t,d},i,'#B91C1C')).join('')
+    )}`);
+
+  const paneLeaseConfirming = panel(`
+    ${secHead('🤝','Confirming (1–30 Days)',leaseConfirming.length,'background:#FEF3C7;color:#92400E')}
+    <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Tenant needs to confirm — renewing, or moving out?</div>
+    ${leaseConfirming.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
+      miniTh({label:'#'},{label:'Tenant'},{label:'Property · Room'},{label:'End Date',right:true},{label:'Days Left',right:true},{label:'Notified',right:true},{label:'Decision',right:true},{label:'',right:true}),
+      leaseConfirming.map(({t,d},i)=>_leaseRow({t,d},i,'#92400E')).join('')
+    )}`);
+
+  const paneLeaseNoticing = panel(`
+    ${secHead('📢','Noticing (31–60 Days)',leaseNoticing.length,'background:#DBEAFE;color:#1D4ED8')}
+    <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Notify tenant the tenancy is ending soon — they need to decide renew or not by the date shown.</div>
+    ${leaseNoticing.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
+      miniTh({label:'#'},{label:'Tenant'},{label:'Property · Room'},{label:'End Date',right:true},{label:'Days Left',right:true},{label:'Decide By',right:true},{label:'Notified',right:true},{label:'Decision',right:true},{label:'',right:true}),
+      leaseNoticing.map(({t,d},i)=>{
+        const end = new Date(t.agreement_end);
+        const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
+        return _leaseRow({t,d},i,'#1D4ED8',fmtDate(decideBy));
       }).join('')
     )}`);
+
+  const paneLeases = `<div style="display:flex;flex-direction:column;gap:16px">${paneLeaseMovingOut}${paneLeaseConfirming}${paneLeaseNoticing}</div>`;
 
   const paneVacant = panel(`
     ${secHead('🏠','Vacant Rooms',vacants.length,'background:#FEE2E2;color:#B91C1C')}
@@ -9020,6 +9073,35 @@ function endingSoonClass(t){
   if(d<=30) return 'row-bad';
   if(d<=60) return 'row-warn';
   return null;
+}
+
+// ── Lease Alerts tracking ticks (Admin > Leases panels) ─────────
+// Purely admin-side record-keeping, independent of the auto-computed
+// days-left bucket a tenant falls into — lets admins tick off who's
+// already been notified, and record what the tenant decided.
+async function toggleLeaseNotice(tenantId, checked){
+  const t = (state.tenants||[]).find(x=>x.id===tenantId);
+  if(!t) return;
+  const {error} = await sb.from('tenants').update({lease_notice_given: checked}).eq('id', tenantId);
+  if(error){ toast(error.message,'bad'); return; }
+  t.lease_notice_given = checked;
+  toast(checked ? `✓ ${t.name||'Tenant'} marked as notified` : `✓ Unmarked`);
+  const scrollY = window.scrollY;
+  renderAdminDashboard();
+  window.scrollTo(0, scrollY);
+}
+
+async function setLeaseDecision(tenantId, decision){
+  const t = (state.tenants||[]).find(x=>x.id===tenantId);
+  if(!t) return;
+  const next = (t.lease_decision === decision) ? null : decision; // click the active one again to clear
+  const {error} = await sb.from('tenants').update({lease_decision: next}).eq('id', tenantId);
+  if(error){ toast(error.message,'bad'); return; }
+  t.lease_decision = next;
+  toast(next==='renew' ? `✓ ${t.name||'Tenant'} marked as renewing` : next==='move_out' ? `✓ ${t.name||'Tenant'} marked as moving out` : '✓ Decision cleared');
+  const scrollY = window.scrollY;
+  renderAdminDashboard();
+  window.scrollTo(0, scrollY);
 }
 
 // Renders city filter chips above the tenant table.
