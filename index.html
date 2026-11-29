@@ -6966,9 +6966,9 @@ function renderAdminDashboard(){
   // would otherwise auto-size their columns differently by content).
   const _PRO_NUM_W=30, _PRO_TENANT_W=180, _PRO_CONDO_W=92, _PRO_UNIT_W=85, _PRO_ROOM_W=50, _PRO_CITY_W=50,
         _PRO_DATE_W=100, _PRO_RENTAL_W=130, _PRO_FORMULA_W=180, _PRO_PRORATE_W=100,
-        _PRO_NOTIFIED_W=76, _PRO_ACTION_W=70;
+        _PRO_NOTIFIED_W=76, _PRO_VIEW_W=36, _PRO_COPY_W=44;
   const _PRO_TOTAL_W = _PRO_NUM_W+_PRO_TENANT_W+_PRO_CONDO_W+_PRO_UNIT_W+_PRO_ROOM_W+_PRO_CITY_W
-    +_PRO_DATE_W+_PRO_RENTAL_W+_PRO_FORMULA_W+_PRO_PRORATE_W+_PRO_NOTIFIED_W+_PRO_ACTION_W;
+    +_PRO_DATE_W+_PRO_RENTAL_W+_PRO_FORMULA_W+_PRO_PRORATE_W+_PRO_NOTIFIED_W+_PRO_VIEW_W+_PRO_COPY_W;
   const _proTbl = (head,body)=>`<table style="width:${_PRO_TOTAL_W}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
 
   const buildProRow = (t, isIn, i) => {
@@ -7032,7 +7032,8 @@ function renderAdminDashboard(){
       ${td(dateStr?fmtDate(dateStr):'—',{color:isIn?'#065F46':'#B91C1C',width:_PRO_DATE_W})}
       ${rentalCell}${formulaCell}${proRateCell}
       ${td(noticeCb,{center:true,width:_PRO_NOTIFIED_W})}
-      ${td(viewBtn(t.id)+copyBtn,{right:true,width:_PRO_ACTION_W})}
+      ${td(viewBtn(t.id),{right:true,width:_PRO_VIEW_W})}
+      ${td(copyBtn,{center:true,width:_PRO_COPY_W})}
     </tr>`;
   };
   const moveTh = isIn => miniTh(
@@ -7043,10 +7044,11 @@ function renderAdminDashboard(){
     {label:'Rental/mo',right:true,width:_PRO_RENTAL_W},{label:'Formula',right:true,width:_PRO_FORMULA_W},
     {label:'Pro-Rate',right:true,width:_PRO_PRORATE_W},
     {label:'Notified',center:true,width:_PRO_NOTIFIED_W},
-    {label:'',right:true,width:_PRO_ACTION_W},
+    {label:'',right:true,width:_PRO_VIEW_W},
+    {label:'Copy',center:true,width:_PRO_COPY_W},
   );
   const paneMovements = panel(`
-    ${secHead('📦','Prorate This Month',moveIns.length+moveOuts.length)}
+    ${secHead('📦','Prorate to Notice This Month',moveIns.length+moveOuts.length)}
     ${moveIns.length===0&&moveOuts.length===0 ? emptyMsg('No move-ins or move-outs recorded this month') : ''}
     ${moveIns.length ? `
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:6px">
