@@ -6533,7 +6533,7 @@ function renderAdminDashboard(){
 
   // ── Mini table ────────────────────────────────────────────────────────────
   const tbl=(head,body)=>`<table style="width:100%;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
-  const td=(val,opts={})=>`<td style="padding:6px 8px 6px 0;border-bottom:1px solid var(--line);${opts.bold?'font-weight:700;':''}${opts.muted?'color:var(--muted);':''}${opts.center?'text-align:center;':opts.right?'text-align:right;':''}${opts.color?'color:'+opts.color+';':''}${opts.width?'width:'+opts.width+'px;':''}white-space:${opts.wrap?'normal':'nowrap'}">${val}</td>`;
+  const td=(val,opts={})=>`<td style="padding:6px 8px 6px 0;border-bottom:1px solid var(--line);${opts.bold?'font-weight:700;':''}${opts.muted?'color:var(--muted);':''}${opts.center?'text-align:center;':opts.right?'text-align:right;':''}${opts.color?'color:'+opts.color+';':''}${opts.width?'width:'+opts.width+'px;':''}${opts.ellipsis?'overflow:hidden;text-overflow:ellipsis;':''}white-space:${opts.wrap?'normal':'nowrap'}">${val}</td>`;
 
   // ── View button helper ────────────────────────────────────────────────────
   const viewBtn = id => `<button class="p-1 rounded bg-[#EEF7F8] text-[color:var(--brand)]" onclick="openTenantView('${id}')" title="View tenant">${ICON.view}</button>`;
@@ -6783,16 +6783,26 @@ function renderAdminDashboard(){
   // admin-only tracking ticks — "Notified" (lease_notice_given) and
   // "Decision" (lease_decision: 'renew'/'move_out'/null) — which are plain
   // manual record-keeping, independent of the auto-computed day bucket.
-  // Fixed widths on the shared tick/action columns so they line up in
-  // the exact same spot across all 4 panels, even though each is its own
-  // independent <table> auto-sizing its other columns by content. Copy is
-  // its own column (left of Notified) so the two ticks always land in the
-  // same spot whether or not a given panel has a copy-message button.
-  const _LEASE_COPY_W = 40, _LEASE_NOTIFIED_W = 70, _LEASE_DECISION_W = 160, _LEASE_VIEW_W = 40;
+  // Fixed widths on EVERY column (not just the tick/action ones), plus
+  // table-layout:fixed and an explicit (not 100%) table width, so a long
+  // tenant name in one panel can never push Condo/Unit/Room/City/End
+  // Date/Days Left out of alignment with the same columns in another
+  // panel — each independent <table> renders those columns at the exact
+  // same pixel offset. Copy is its own column (left of Notified) so the
+  // two ticks always land in the same spot whether or not a given panel
+  // has a copy-message button.
+  const _LEASE_NUM_W=30, _LEASE_TENANT_W=220, _LEASE_CONDO_W=110, _LEASE_UNIT_W=100, _LEASE_ROOM_W=60, _LEASE_CITY_W=60,
+        _LEASE_END_W=100, _LEASE_DAYS_W=80, _LEASE_DECIDEBY_W=100,
+        _LEASE_COPY_W = 50, _LEASE_NOTIFIED_W = 80, _LEASE_DECISION_W = 170, _LEASE_VIEW_W = 50;
+  const _LEASE_TOTAL_W = _LEASE_NUM_W+_LEASE_TENANT_W+_LEASE_CONDO_W+_LEASE_UNIT_W+_LEASE_ROOM_W+_LEASE_CITY_W
+    +_LEASE_END_W+_LEASE_DAYS_W+_LEASE_COPY_W+_LEASE_NOTIFIED_W+_LEASE_DECISION_W+_LEASE_VIEW_W;
+  const _leaseTbl = (head,body,extraW)=>`<table style="width:${_LEASE_TOTAL_W+(extraW||0)}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
   const _leaseTh = extraCol => [
-    {label:'#'},{label:'Tenant'},{label:'Condo'},{label:'Unit'},{label:'Room'},{label:'City'},
-    {label:'End Date',right:true},{label:'Days Left',right:true},
-    ...(extraCol ? [{label:extraCol,right:true}] : []),
+    {label:'#',width:_LEASE_NUM_W},{label:'Tenant',width:_LEASE_TENANT_W},
+    {label:'Condo',width:_LEASE_CONDO_W},{label:'Unit',width:_LEASE_UNIT_W},
+    {label:'Room',width:_LEASE_ROOM_W},{label:'City',width:_LEASE_CITY_W},
+    {label:'End Date',right:true,width:_LEASE_END_W},{label:'Days Left',right:true,width:_LEASE_DAYS_W},
+    ...(extraCol ? [{label:extraCol,right:true,width:_LEASE_DECIDEBY_W}] : []),
     {label:'Copy',center:true,width:_LEASE_COPY_W},
     {label:'Notified',center:true,width:_LEASE_NOTIFIED_W},
     {label:'Decision',center:true,width:_LEASE_DECISION_W},
@@ -6810,15 +6820,15 @@ function renderAdminDashboard(){
       ? `<button class="p-1.5 rounded" style="background:#DCF8C6;color:#075E54" onclick="${copyFn}('${t.id}')" title="Copy message">📋</button>`
       : '';
     return `<tr>
-      ${td(i+1,{muted:true})}
-      ${td(esc(t.name||'—'),{bold:true})}
-      ${td(p?esc(p.condo):'—',{muted:true})}
-      ${td(p?esc(p.unit):'—',{muted:true})}
-      ${td(esc(t.room_code||'—'),{muted:true})}
-      ${td(p?.city?`<span style="font-size:11px;padding:2px 7px;border-radius:6px;background:${p.city==='JB'?'#EEF7F8':'#F3F4F6'};color:var(--ink)">${esc(p.city)}</span>`:'—')}
-      ${td(t.agreement_end?fmtDate(t.agreement_end):'—',{right:true})}
-      ${td(`<b>${d===0?'TODAY!':d+'d'}</b>`,{right:true,color:col})}
-      ${extraCol!==undefined ? td(extraCol,{right:true,muted:true}) : ''}
+      ${td(i+1,{muted:true,width:_LEASE_NUM_W})}
+      ${td(esc(t.name||'—'),{bold:true,width:_LEASE_TENANT_W,ellipsis:true})}
+      ${td(p?esc(p.condo):'—',{muted:true,width:_LEASE_CONDO_W,ellipsis:true})}
+      ${td(p?esc(p.unit):'—',{muted:true,width:_LEASE_UNIT_W,ellipsis:true})}
+      ${td(esc(t.room_code||'—'),{muted:true,width:_LEASE_ROOM_W})}
+      ${td(p?.city?`<span style="font-size:11px;padding:2px 7px;border-radius:6px;background:${p.city==='JB'?'#EEF7F8':'#F3F4F6'};color:var(--ink)">${esc(p.city)}</span>`:'—',{width:_LEASE_CITY_W})}
+      ${td(t.agreement_end?fmtDate(t.agreement_end):'—',{right:true,width:_LEASE_END_W})}
+      ${td(`<b>${d===0?'TODAY!':d+'d'}</b>`,{right:true,color:col,width:_LEASE_DAYS_W})}
+      ${extraCol!==undefined ? td(extraCol,{right:true,muted:true,width:_LEASE_DECIDEBY_W}) : ''}
       ${td(copyBtn,{center:true,width:_LEASE_COPY_W})}
       ${td(noticeCb,{center:true,width:_LEASE_NOTIFIED_W})}
       ${td(decisionBtns,{center:true,width:_LEASE_DECISION_W})}
@@ -6829,7 +6839,7 @@ function renderAdminDashboard(){
   const paneLeaseMovingOut = panel(`
     ${secHead('🚚','Moving Out (This Month)',leaseMovingOut.length,'background:#FEE2E2;color:#B91C1C')}
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Lease ends this calendar month — no more time to decide, plan for move-out or last-minute renewal.</div>
-    ${leaseMovingOut.length===0 ? emptyMsg('No leases ending this month ✓') : tbl(
+    ${leaseMovingOut.length===0 ? emptyMsg('No leases ending this month ✓') : _leaseTbl(
       miniTh(..._leaseTh()),
       leaseMovingOut.map(({t,d},i)=>_leaseRow({t,d},i,'#B91C1C')).join('')
     )}`);
@@ -6840,7 +6850,7 @@ function renderAdminDashboard(){
       ${state.role==='manager' ? `<button type="button" onclick="openEditLeaseReminderTemplateModal()" style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;background:#F0F9FB;color:#007B8A;border:1px solid #B3E3EA;cursor:pointer;margin-bottom:8px">✏️ Edit Message Template</button>` : ''}
     </div>
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Tenant needs to confirm — renewing, or moving out? Use 📋 to send a reminder if they haven't responded.</div>
-    ${leaseConfirming.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
+    ${leaseConfirming.length===0 ? emptyMsg('No leases in this window ✓') : _leaseTbl(
       miniTh(..._leaseTh()),
       leaseConfirming.map(({t,d},i)=>_leaseRow({t,d},i,'#92400E',undefined,'copyLeaseReminderMessage')).join('')
     )}`);
@@ -6851,19 +6861,20 @@ function renderAdminDashboard(){
       ${state.role==='manager' ? `<button type="button" onclick="openEditLeaseNoticeTemplateModal()" style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;background:#F0F9FB;color:#007B8A;border:1px solid #B3E3EA;cursor:pointer;margin-bottom:8px">✏️ Edit Message Template</button>` : ''}
     </div>
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Notify tenant the tenancy is ending soon — they need to decide renew or not by the date shown.</div>
-    ${leaseNoticing.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
+    ${leaseNoticing.length===0 ? emptyMsg('No leases in this window ✓') : _leaseTbl(
       miniTh(..._leaseTh('Decide By')),
       leaseNoticing.map(({t,d},i)=>{
         const end = new Date(t.agreement_end);
         const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
         return _leaseRow({t,d},i,'#1D4ED8',fmtDate(decideBy),'copyLeaseNoticeMessage');
-      }).join('')
+      }).join(''),
+      _LEASE_DECIDEBY_W
     )}`);
 
   const paneLeaseUpcoming = panel(`
     ${secHead('🔭','Upcoming (61–90 Days)',leaseUpcoming.length,'background:#EDE9FE;color:#6D28D9')}
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Early heads-up — nothing to action yet, these will move into Noticing in due course.</div>
-    ${leaseUpcoming.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
+    ${leaseUpcoming.length===0 ? emptyMsg('No leases in this window ✓') : _leaseTbl(
       miniTh(..._leaseTh()),
       leaseUpcoming.map(({t,d},i)=>_leaseRow({t,d},i,'#6D28D9')).join('')
     )}`);
