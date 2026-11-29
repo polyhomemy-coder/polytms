@@ -6785,24 +6785,26 @@ function renderAdminDashboard(){
   // manual record-keeping, independent of the auto-computed day bucket.
   // Fixed widths on EVERY column (not just the tick/action ones), plus
   // table-layout:fixed and an explicit (not 100%) table width, so a long
-  // tenant name in one panel can never push Condo/Unit/Room/City/End
-  // Date/Days Left out of alignment with the same columns in another
-  // panel — each independent <table> renders those columns at the exact
-  // same pixel offset. Copy is its own column (left of Notified) so the
-  // two ticks always land in the same spot whether or not a given panel
-  // has a copy-message button.
-  const _LEASE_NUM_W=30, _LEASE_TENANT_W=220, _LEASE_CONDO_W=110, _LEASE_UNIT_W=100, _LEASE_ROOM_W=60, _LEASE_CITY_W=60,
-        _LEASE_END_W=100, _LEASE_DAYS_W=80, _LEASE_DECIDEBY_W=100,
-        _LEASE_COPY_W = 50, _LEASE_NOTIFIED_W = 80, _LEASE_DECISION_W = 170, _LEASE_VIEW_W = 50;
+  // tenant name in one panel can never push later columns out of
+  // alignment with the same columns in another panel — each independent
+  // <table> renders them at the exact same pixel offset. "Decide By" (only
+  // present in the Noticing panel) sits right after Tenant/before Condo —
+  // not after Days Left — so the shared trailing block (Copy/Notified/
+  // Decision/View) still lines up with every other panel regardless of
+  // whether this one extra column exists. Widths are kept tight on purpose
+  // so the whole table reads compact.
+  const _LEASE_NUM_W=24, _LEASE_TENANT_W=170, _LEASE_DECIDEBY_W=78, _LEASE_CONDO_W=85, _LEASE_UNIT_W=78,
+        _LEASE_ROOM_W=38, _LEASE_CITY_W=42, _LEASE_END_W=78, _LEASE_DAYS_W=56,
+        _LEASE_COPY_W=34, _LEASE_NOTIFIED_W=62, _LEASE_DECISION_W=140, _LEASE_VIEW_W=34;
   const _LEASE_TOTAL_W = _LEASE_NUM_W+_LEASE_TENANT_W+_LEASE_CONDO_W+_LEASE_UNIT_W+_LEASE_ROOM_W+_LEASE_CITY_W
     +_LEASE_END_W+_LEASE_DAYS_W+_LEASE_COPY_W+_LEASE_NOTIFIED_W+_LEASE_DECISION_W+_LEASE_VIEW_W;
   const _leaseTbl = (head,body,extraW)=>`<table style="width:${_LEASE_TOTAL_W+(extraW||0)}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
   const _leaseTh = extraCol => [
     {label:'#',width:_LEASE_NUM_W},{label:'Tenant',width:_LEASE_TENANT_W},
+    ...(extraCol ? [{label:extraCol,right:true,width:_LEASE_DECIDEBY_W}] : []),
     {label:'Condo',width:_LEASE_CONDO_W},{label:'Unit',width:_LEASE_UNIT_W},
     {label:'Room',width:_LEASE_ROOM_W},{label:'City',width:_LEASE_CITY_W},
     {label:'End Date',right:true,width:_LEASE_END_W},{label:'Days Left',right:true,width:_LEASE_DAYS_W},
-    ...(extraCol ? [{label:extraCol,right:true,width:_LEASE_DECIDEBY_W}] : []),
     {label:'Copy',center:true,width:_LEASE_COPY_W},
     {label:'Notified',center:true,width:_LEASE_NOTIFIED_W},
     {label:'Decision',center:true,width:_LEASE_DECISION_W},
@@ -6822,13 +6824,13 @@ function renderAdminDashboard(){
     return `<tr>
       ${td(i+1,{muted:true,width:_LEASE_NUM_W})}
       ${td(esc(t.name||'—'),{bold:true,width:_LEASE_TENANT_W,ellipsis:true})}
+      ${extraCol!==undefined ? td(extraCol,{right:true,muted:true,width:_LEASE_DECIDEBY_W}) : ''}
       ${td(p?esc(p.condo):'—',{muted:true,width:_LEASE_CONDO_W,ellipsis:true})}
       ${td(p?esc(p.unit):'—',{muted:true,width:_LEASE_UNIT_W,ellipsis:true})}
       ${td(esc(t.room_code||'—'),{muted:true,width:_LEASE_ROOM_W})}
       ${td(p?.city?`<span style="font-size:11px;padding:2px 7px;border-radius:6px;background:${p.city==='JB'?'#EEF7F8':'#F3F4F6'};color:var(--ink)">${esc(p.city)}</span>`:'—',{width:_LEASE_CITY_W})}
       ${td(t.agreement_end?fmtDate(t.agreement_end):'—',{right:true,width:_LEASE_END_W})}
       ${td(`<b>${d===0?'TODAY!':d+'d'}</b>`,{right:true,color:col,width:_LEASE_DAYS_W})}
-      ${extraCol!==undefined ? td(extraCol,{right:true,muted:true,width:_LEASE_DECIDEBY_W}) : ''}
       ${td(copyBtn,{center:true,width:_LEASE_COPY_W})}
       ${td(noticeCb,{center:true,width:_LEASE_NOTIFIED_W})}
       ${td(decisionBtns,{center:true,width:_LEASE_DECISION_W})}
