@@ -6787,15 +6787,15 @@ function renderAdminDashboard(){
   // the exact same spot across all 4 panels, even though each is its own
   // independent <table> auto-sizing its other columns by content.
   const _LEASE_NOTIFIED_W = 70, _LEASE_DECISION_W = 160, _LEASE_VIEW_W = 40;
-  const _leaseTh = extraCol => [
+  const _leaseTh = (extraCol, viewW) => [
     {label:'#'},{label:'Tenant'},{label:'Condo'},{label:'Unit'},{label:'Room'},{label:'City'},
     {label:'End Date',right:true},{label:'Days Left',right:true},
     ...(extraCol ? [{label:extraCol,right:true}] : []),
     {label:'Notified',center:true,width:_LEASE_NOTIFIED_W},
     {label:'Decision',center:true,width:_LEASE_DECISION_W},
-    {label:'',right:true,width:_LEASE_VIEW_W},
+    {label:'',right:true,width:viewW||_LEASE_VIEW_W},
   ];
-  const _leaseRow = ({t,d}, i, col, extraCol)=>{
+  const _leaseRow = ({t,d}, i, col, extraCol, showCopyBtn)=>{
     const p=state.properties.find(x=>x.id===t.property_id);
     const noticeCb = `<input type="checkbox" ${t.lease_notice_given?'checked':''} onchange="toggleLeaseNotice('${t.id}', this.checked)" style="width:15px;height:15px;accent-color:#007B8A;cursor:pointer" title="Tick once the tenant has been notified">`;
     const isRenew = t.lease_decision==='renew', isMoveOut = t.lease_decision==='move_out';
@@ -6803,6 +6803,9 @@ function renderAdminDashboard(){
       <button type="button" onclick="setLeaseDecision('${t.id}','renew')" title="Tenant decided to renew" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;border:1px solid ${isRenew?'#047857':'#D1D5DB'};background:${isRenew?'#D1FAE5':'#fff'};color:${isRenew?'#047857':'#9CA3AF'}">✅ Renew</button>
       <button type="button" onclick="setLeaseDecision('${t.id}','move_out')" title="Tenant decided to move out" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;border:1px solid ${isMoveOut?'#B91C1C':'#D1D5DB'};background:${isMoveOut?'#FEE2E2':'#fff'};color:${isMoveOut?'#B91C1C':'#9CA3AF'}">🚪 Move Out</button>
     </div>`;
+    const copyBtn = showCopyBtn
+      ? `<button class="p-1.5 rounded" style="background:#DCF8C6;color:#075E54" onclick="copyLeaseNoticeMessage('${t.id}')" title="Copy message">📋</button>`
+      : '';
     return `<tr>
       ${td(i+1,{muted:true})}
       ${td(esc(t.name||'—'),{bold:true})}
@@ -6815,7 +6818,7 @@ function renderAdminDashboard(){
       ${extraCol!==undefined ? td(extraCol,{right:true,muted:true}) : ''}
       ${td(noticeCb,{center:true,width:_LEASE_NOTIFIED_W})}
       ${td(decisionBtns,{center:true,width:_LEASE_DECISION_W})}
-      ${td(viewBtn(t.id),{right:true,width:_LEASE_VIEW_W})}
+      ${td(viewBtn(t.id)+copyBtn,{right:true,width:showCopyBtn?70:_LEASE_VIEW_W})}
     </tr>`;
   };
 
@@ -6836,14 +6839,17 @@ function renderAdminDashboard(){
     )}`);
 
   const paneLeaseNoticing = panel(`
-    ${secHead('📢','Noticing (31–60 Days)',leaseNoticing.length,'background:#DBEAFE;color:#1D4ED8')}
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
+      ${secHead('📢','Noticing (31–60 Days)',leaseNoticing.length,'background:#DBEAFE;color:#1D4ED8')}
+      ${state.role==='manager' ? `<button type="button" onclick="openEditLeaseNoticeTemplateModal()" style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:8px;background:#F0F9FB;color:#007B8A;border:1px solid #B3E3EA;cursor:pointer;margin-bottom:8px">✏️ Edit Message Template</button>` : ''}
+    </div>
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Notify tenant the tenancy is ending soon — they need to decide renew or not by the date shown.</div>
     ${leaseNoticing.length===0 ? emptyMsg('No leases in this window ✓') : tbl(
-      miniTh(..._leaseTh('Decide By')),
+      miniTh(..._leaseTh('Decide By', 70)),
       leaseNoticing.map(({t,d},i)=>{
         const end = new Date(t.agreement_end);
         const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
-        return _leaseRow({t,d},i,'#1D4ED8',fmtDate(decideBy));
+        return _leaseRow({t,d},i,'#1D4ED8',fmtDate(decideBy), true);
       }).join('')
     )}`);
 
@@ -9790,6 +9796,104 @@ function openEditMoveOutTemplateModal(){
     const resetBtn = document.getElementById('btnResetMoveOutTpl');
     const textarea = document.getElementById('moveOutTplInput');
     if(resetBtn && textarea) resetBtn.onclick = ()=>{ textarea.value = DEFAULT_MOVE_OUT_TEMPLATE; };
+  }, 50);
+}
+
+// ── Lease-Ending Notice WhatsApp message (manager-editable template) ──
+// Same {{TOKEN}}/_fillTemplate mechanism as move-in/move-out above, for the
+// Admin > Leases > "📢 Noticing (31–60 Days)" panel — tells a tenant their
+// tenancy is ending soon and gives the deadline (DECIDE_BY, same date the
+// panel itself shows) to confirm renew vs. move out.
+const DEFAULT_LEASE_NOTICE_TEMPLATE = `👋 Hi {{NAME}},
+
+Just a heads-up — your tenancy is ending soon, on *{{END_DATE}}*.
+
+Please let us know by *{{DECIDE_BY}}* whether you'd like to:
+* 🔄 Renew your tenancy, or
+* 🚪 Move out
+
+*Renewal admin fee (TA renewal):*
+* 6 months & above — RM50
+* 5 months — RM100
+* 4 months — RM150
+* 3 months — RM200
+* 2 months — RM250
+* 1 month — RM300
+
+If we don't hear from you by *{{DECIDE_BY}}*, we'll take it that you're moving out and start preparing the unit for the next tenant.
+
+Let us know your decision anytime before then, thanks! 😊`;
+
+const LEASE_NOTICE_TEMPLATE_TOKENS = [
+  ['{{NAME}}', "Tenant's name"],
+  ['{{END_DATE}}', 'Current tenancy end date'],
+  ['{{DECIDE_BY}}', 'Decision deadline — end date minus 30 days (same as the panel\'s "Decide By" column)'],
+];
+
+// Computes every {{TOKEN}} value for one Noticing-stage tenant.
+function _leaseNoticeMessageValues(t){
+  if(!t || !t.agreement_end) return null;
+  const end = new Date(t.agreement_end); end.setHours(0,0,0,0);
+  const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
+  return {
+    NAME: t.name || 'there',
+    END_DATE: fmtDate(end),
+    DECIDE_BY: fmtDate(decideBy),
+  };
+}
+
+// Builds the WhatsApp lease-ending notice — using the manager's saved
+// template if one exists (state.messageTemplates), else the default.
+function buildLeaseNoticeWhatsAppMessage(t){
+  const values = _leaseNoticeMessageValues(t);
+  if(!values) return null;
+  const tpl = (state.messageTemplates && state.messageTemplates.lease_notice) || DEFAULT_LEASE_NOTICE_TEMPLATE;
+  return _fillTemplate(tpl, values);
+}
+
+// Copies the lease-ending notice to the clipboard — paste it straight into
+// a WhatsApp chat with the tenant.
+async function copyLeaseNoticeMessage(tenantId){
+  const t = (state.tenants||[]).find(x=>x.id===tenantId);
+  if(!t) return;
+  const msg = buildLeaseNoticeWhatsAppMessage(t);
+  if(!msg){ toast('No tenancy end date on file — nothing to copy','warn'); return; }
+  try {
+    await navigator.clipboard.writeText(msg);
+    toast(`✅ Copied message for ${t.name||'tenant'} — paste it in WhatsApp`);
+  } catch(e){
+    toast('Copy failed — clipboard blocked by browser','bad');
+  }
+}
+
+// ── Edit Lease-Ending Notice Template (manager only) ───────────
+function openEditLeaseNoticeTemplateModal(){
+  if(state.role !== 'manager') return;
+  const current = (state.messageTemplates && state.messageTemplates.lease_notice) || DEFAULT_LEASE_NOTICE_TEMPLATE;
+  const tokenList = LEASE_NOTICE_TEMPLATE_TOKENS.map(([tok,desc])=>
+    `<div style="display:flex;gap:8px"><code style="font-size:11px;background:var(--th-bg);padding:1px 5px;border-radius:4px;white-space:nowrap">${esc(tok)}</code><span style="font-size:11px;color:var(--muted)">${esc(desc)}</span></div>`
+  ).join('');
+  const bodyHtml = `<div style="display:flex;flex-direction:column;gap:10px">
+    <div style="font-size:12px;color:var(--muted)">This is what admins' "📋 Copy message" button fills in and copies for a Noticing-stage tenant. Edit the wording freely — just keep the {{TOKENS}} you want filled in automatically.</div>
+    <textarea id="leaseNoticeTplInput" rows="16" class="input" style="width:100%;box-sizing:border-box;font-family:monospace;font-size:12px;white-space:pre">${esc(current)}</textarea>
+    <button type="button" id="btnResetLeaseNoticeTpl" style="font-size:12px;font-weight:600;padding:7px 14px;border-radius:9px;background:#F1F5F9;color:#475569;border:none;cursor:pointer;align-self:flex-start">↺ Reset to Default (not saved until you click Save)</button>
+    <div style="font-size:11px;font-weight:700;color:var(--muted);margin-top:4px">AVAILABLE TOKENS</div>
+    <div style="display:flex;flex-direction:column;gap:3px;max-height:160px;overflow-y:auto">${tokenList}</div>
+  </div>`;
+  openModal('Edit Lease-Ending Notice Template', bodyHtml, async ()=>{
+    const body = document.getElementById('leaseNoticeTplInput')?.value || '';
+    if(!body.trim()) throw new Error('Template cannot be empty');
+    const {error} = await sb.from('message_templates').upsert({
+      key: 'lease_notice', body, updated_at: new Date().toISOString(), updated_by: state.currentUserId,
+    });
+    if(error) throw new Error(error.message);
+    state.messageTemplates.lease_notice = body;
+    toast('✅ Template saved — admins will use this wording from now on','ok');
+  }, 'Save Template');
+  setTimeout(()=>{
+    const resetBtn = document.getElementById('btnResetLeaseNoticeTpl');
+    const textarea = document.getElementById('leaseNoticeTplInput');
+    if(resetBtn && textarea) resetBtn.onclick = ()=>{ textarea.value = DEFAULT_LEASE_NOTICE_TEMPLATE; };
   }, 50);
 }
 
