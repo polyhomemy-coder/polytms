@@ -6793,18 +6793,23 @@ function renderAdminDashboard(){
   // rather than adding to the row), so Condo onward starts at the exact
   // same x in every panel whether or not Decide By exists. That keeps the
   // table's total width constant across all 4 panels too.
-  const _LEASE_NUM_W=29, _LEASE_TENANT_BLOCK_W=253, _LEASE_DECIDEBY_W=99,
-        _LEASE_CONDO_W=88, _LEASE_UNIT_W=81, _LEASE_ROOM_W=48, _LEASE_CITY_W=48,
-        _LEASE_END_W=88, _LEASE_DAYS_W=88,
-        _LEASE_COPY_W=46, _LEASE_NOTIFIED_W=79, _LEASE_DECISION_W=171, _LEASE_VIEW_W=42;
+  const _LEASE_NUM_W=30, _LEASE_TENANT_BLOCK_W=266, _LEASE_DECIDEBY_W=104,
+        _LEASE_CONDO_W=92, _LEASE_UNIT_W=85, _LEASE_ROOM_W=50, _LEASE_CITY_W=50,
+        _LEASE_END_W=92, _LEASE_DAYS_W=92,
+        _LEASE_COPY_W=48, _LEASE_NOTIFIED_W=83, _LEASE_DECISION_W=180, _LEASE_VIEW_W=44;
   const _LEASE_TOTAL_W = _LEASE_NUM_W+_LEASE_TENANT_BLOCK_W+_LEASE_CONDO_W+_LEASE_UNIT_W+_LEASE_ROOM_W+_LEASE_CITY_W
     +_LEASE_END_W+_LEASE_DAYS_W+_LEASE_COPY_W+_LEASE_NOTIFIED_W+_LEASE_DECISION_W+_LEASE_VIEW_W;
-  const _leaseTbl = (head,body)=>`<table style="width:${_LEASE_TOTAL_W}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
+  // Extra breathing room requested specifically between "Decide By" and
+  // "Condo" (Noticing panel only) — a dedicated blank spacer column, 5% of
+  // the table's total width, inserted between them. It only widens the
+  // Noticing table itself; it doesn't affect the other 3 panels.
+  const _LEASE_DECIDEBY_GAP_W = Math.round(_LEASE_TOTAL_W * 0.05);
+  const _leaseTbl = (head,body,extraW)=>`<table style="width:${_LEASE_TOTAL_W+(extraW||0)}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
   const _leaseTh = extraCol => {
     const tenantW = extraCol ? (_LEASE_TENANT_BLOCK_W - _LEASE_DECIDEBY_W) : _LEASE_TENANT_BLOCK_W;
     return [
       {label:'#',width:_LEASE_NUM_W},{label:'Tenant',width:tenantW},
-      ...(extraCol ? [{label:extraCol,right:true,width:_LEASE_DECIDEBY_W}] : []),
+      ...(extraCol ? [{label:extraCol,right:true,width:_LEASE_DECIDEBY_W},{label:'',width:_LEASE_DECIDEBY_GAP_W}] : []),
       {label:'Condo',width:_LEASE_CONDO_W},{label:'Unit',width:_LEASE_UNIT_W},
       {label:'Room',width:_LEASE_ROOM_W},{label:'City',width:_LEASE_CITY_W},
       {label:'End Date',right:true,width:_LEASE_END_W},{label:'Days Left',right:true,width:_LEASE_DAYS_W},
@@ -6829,7 +6834,7 @@ function renderAdminDashboard(){
     return `<tr>
       ${td(i+1,{muted:true,width:_LEASE_NUM_W})}
       ${td(esc(t.name||'—'),{bold:true,width:tenantW,ellipsis:true})}
-      ${extraCol!==undefined ? td(extraCol,{right:true,muted:true,width:_LEASE_DECIDEBY_W}) : ''}
+      ${extraCol!==undefined ? td(extraCol,{right:true,muted:true,width:_LEASE_DECIDEBY_W})+td('',{width:_LEASE_DECIDEBY_GAP_W}) : ''}
       ${td(p?esc(p.condo):'—',{muted:true,width:_LEASE_CONDO_W,ellipsis:true})}
       ${td(p?esc(p.unit):'—',{muted:true,width:_LEASE_UNIT_W,ellipsis:true})}
       ${td(esc(t.room_code||'—'),{muted:true,width:_LEASE_ROOM_W})}
@@ -6874,7 +6879,8 @@ function renderAdminDashboard(){
         const end = new Date(t.agreement_end);
         const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
         return _leaseRow({t,d},i,'#1D4ED8',fmtDate(decideBy),'copyLeaseNoticeMessage');
-      }).join('')
+      }).join(''),
+      _LEASE_DECIDEBY_GAP_W
     )}`);
 
   const paneLeaseUpcoming = panel(`
