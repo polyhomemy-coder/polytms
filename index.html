@@ -6797,7 +6797,14 @@ function renderAdminDashboard(){
   const _LEASE_TOTAL_W = _LEASE_NUM_W+_LEASE_TENANT_W+_LEASE_DECIDEBY_W+_LEASE_DECIDEBY_GAP_W
     +_LEASE_CONDO_W+_LEASE_UNIT_W+_LEASE_ROOM_W+_LEASE_CITY_W
     +_LEASE_END_W+_LEASE_DAYS_W+_LEASE_COPY_W+_LEASE_NOTIFIED_W+_LEASE_DECISION_W+_LEASE_VIEW_W;
-  const _leaseTbl = (head,body)=>`<table style="width:${_LEASE_TOTAL_W}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
+  // width:100% (not a fixed px) so the table stretches to fill whatever
+  // room the card has on a wider monitor, same as the Unpaid tab's table —
+  // table-layout:fixed turns the px widths above into fixed RATIOS between
+  // columns rather than literal pixels, so every column still scales by
+  // the same factor and panels stay aligned with each other. min-width
+  // keeps columns from getting squished unreadably on a narrow window;
+  // below that the card's own overflow-x:auto kicks in to scroll instead.
+  const _leaseTbl = (head,body)=>`<table style="width:100%;min-width:${_LEASE_TOTAL_W}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
   const _leaseTh = () => [
     {label:'#',width:_LEASE_NUM_W},{label:'Tenant',width:_LEASE_TENANT_W},
     {label:'Decide By',right:true,width:_LEASE_DECIDEBY_W},{label:'',width:_LEASE_DECIDEBY_GAP_W},
@@ -6969,7 +6976,12 @@ function renderAdminDashboard(){
         _PRO_NOTIFIED_W=76, _PRO_VIEW_W=36, _PRO_COPY_W=44;
   const _PRO_TOTAL_W = _PRO_NUM_W+_PRO_TENANT_W+_PRO_CONDO_W+_PRO_UNIT_W+_PRO_ROOM_W+_PRO_CITY_W
     +_PRO_DATE_W+_PRO_RENTAL_W+_PRO_FORMULA_W+_PRO_PRORATE_W+_PRO_NOTIFIED_W+_PRO_VIEW_W+_PRO_COPY_W;
-  const _proTbl = (head,body)=>`<table style="width:${_PRO_TOTAL_W}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
+  // Same responsive approach as the Leases tables: width:100% lets it fill
+  // a wider monitor instead of sitting pinned to a fixed px width, while
+  // table-layout:fixed keeps the px widths above as ratios so Move-Ins and
+  // Move-Outs (and their Condo/Unit/Room/etc. columns) still scale together
+  // and stay aligned with each other; min-width guards against squishing.
+  const _proTbl = (head,body)=>`<table style="width:100%;min-width:${_PRO_TOTAL_W}px;table-layout:fixed;border-collapse:collapse;font-size:12px">${head}<tbody>${body}</tbody></table>`;
 
   const buildProRow = (t, isIn, i) => {
     const p = state.properties.find(x=>x.id===t.property_id);
