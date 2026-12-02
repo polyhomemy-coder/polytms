@@ -6816,7 +6816,7 @@ function renderAdminDashboard(){
     {label:'Decision',center:true,width:_LEASE_DECISION_W},
     {label:'',right:true,width:_LEASE_VIEW_W},
   ];
-  const _leaseRow = ({t,d}, i, col, copyFn)=>{
+  const _leaseRow = ({t,d}, i, col, copyFn, showActions=true)=>{
     const p=state.properties.find(x=>x.id===t.property_id);
     let decideByStr = '—';
     if(t.agreement_end){
@@ -6824,12 +6824,17 @@ function renderAdminDashboard(){
       const decideBy = new Date(end); decideBy.setDate(decideBy.getDate()-30);
       decideByStr = fmtDate(decideBy);
     }
-    const noticeCb = `<input type="checkbox" ${t.lease_notice_given?'checked':''} onchange="toggleLeaseNotice('${t.id}', this.checked)" style="width:15px;height:15px;accent-color:#007B8A;cursor:pointer" title="Tick once the tenant has been notified">`;
+    // Upcoming (61-90d) tenants are too early to notify or decide on — no
+    // checkbox/buttons for them, just blank cells (kept, not dropped, so
+    // the columns still line up with the other 3 panels).
+    const noticeCb = showActions
+      ? `<input type="checkbox" ${t.lease_notice_given?'checked':''} onchange="toggleLeaseNotice('${t.id}', this.checked)" style="width:15px;height:15px;accent-color:#007B8A;cursor:pointer" title="Tick once the tenant has been notified">`
+      : '';
     const isRenew = t.lease_decision==='renew', isMoveOut = t.lease_decision==='move_out';
-    const decisionBtns = `<div style="display:flex;gap:4px;justify-content:center">
+    const decisionBtns = showActions ? `<div style="display:flex;gap:4px;justify-content:center">
       <button type="button" onclick="setLeaseDecision('${t.id}','renew')" title="Tenant decided to renew" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;border:1px solid ${isRenew?'#047857':'#D1D5DB'};background:${isRenew?'#D1FAE5':'#fff'};color:${isRenew?'#047857':'#9CA3AF'}">✅ Renew</button>
       <button type="button" onclick="setLeaseDecision('${t.id}','move_out')" title="Tenant decided to move out" style="font-size:10px;font-weight:700;padding:3px 7px;border-radius:7px;cursor:pointer;border:1px solid ${isMoveOut?'#B91C1C':'#D1D5DB'};background:${isMoveOut?'#FEE2E2':'#fff'};color:${isMoveOut?'#B91C1C':'#9CA3AF'}">🚪 Move Out</button>
-    </div>`;
+    </div>` : '';
     const copyBtn = copyFn
       ? `<button class="p-1.5 rounded" style="background:#DCF8C6;color:#075E54" onclick="${copyFn}('${t.id}')" title="Copy message">📋</button>`
       : '';
@@ -6886,7 +6891,7 @@ function renderAdminDashboard(){
     <div style="font-size:11.5px;color:var(--muted);margin:-4px 0 10px">Early heads-up — nothing to action yet, these will move into Noticing in due course.</div>
     ${leaseUpcoming.length===0 ? emptyMsg('No leases in this window ✓') : _leaseTbl(
       miniTh(..._leaseTh()),
-      leaseUpcoming.map(({t,d},i)=>_leaseRow({t,d},i,'#6D28D9')).join('')
+      leaseUpcoming.map(({t,d},i)=>_leaseRow({t,d},i,'#6D28D9',undefined,false)).join('')
     )}`);
 
   const paneLeases = `<div style="display:flex;flex-direction:column;gap:16px">${paneLeaseMovingOut}${paneLeaseConfirming}${paneLeaseNoticing}${paneLeaseUpcoming}</div>`;
