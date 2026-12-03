@@ -6978,9 +6978,9 @@ function renderAdminDashboard(){
   // would otherwise auto-size their columns differently by content).
   const _PRO_NUM_W=30, _PRO_TENANT_W=180, _PRO_CONDO_W=92, _PRO_UNIT_W=85, _PRO_ROOM_W=50, _PRO_CITY_W=50,
         _PRO_DATE_W=100, _PRO_RENTAL_W=130, _PRO_FORMULA_W=180, _PRO_PRORATE_W=100,
-        _PRO_NOTIFIED_W=76, _PRO_VIEW_W=36, _PRO_COPY_W=44;
+        _PRO_NOTIFIED_W=76, _PRO_DECISION_W=110, _PRO_VIEW_W=36, _PRO_COPY_W=44;
   const _PRO_TOTAL_W = _PRO_NUM_W+_PRO_TENANT_W+_PRO_CONDO_W+_PRO_UNIT_W+_PRO_ROOM_W+_PRO_CITY_W
-    +_PRO_DATE_W+_PRO_RENTAL_W+_PRO_FORMULA_W+_PRO_PRORATE_W+_PRO_NOTIFIED_W+_PRO_VIEW_W+_PRO_COPY_W;
+    +_PRO_DATE_W+_PRO_RENTAL_W+_PRO_FORMULA_W+_PRO_PRORATE_W+_PRO_NOTIFIED_W+_PRO_DECISION_W+_PRO_VIEW_W+_PRO_COPY_W;
   // Same responsive approach as the Leases tables: width:100% lets it fill
   // a wider monitor instead of sitting pinned to a fixed px width, while
   // table-layout:fixed keeps the px widths above as ratios so Move-Ins and
@@ -7039,6 +7039,15 @@ function renderAdminDashboard(){
       : '';
     const noticeField = isIn ? 'prorate_movein_notice_given' : 'prorate_moveout_notice_given';
     const noticeCb = `<input type="checkbox" ${t[noticeField]?'checked':''} onchange="toggleProrateNotice('${t.id}', ${isIn}, this.checked)" style="width:15px;height:15px;accent-color:#007B8A;cursor:pointer" title="Tick once the tenant has been notified of this pro-rate">`;
+    // Read-only mirror of the Renew/Move Out decision recorded on the
+    // Leases subtab (same tenants.lease_decision field) — set it there,
+    // not here, so the two subtabs can never disagree about what a
+    // tenant decided.
+    const decisionBadge = t.lease_decision==='renew'
+      ? `<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:6px;background:#D1FAE5;color:#047857;white-space:nowrap">✅ Renewing</span>`
+      : t.lease_decision==='move_out'
+      ? `<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:6px;background:#FEE2E2;color:#B91C1C;white-space:nowrap">🚪 Moving Out</span>`
+      : `<span style="font-size:11px;color:var(--muted)">—</span>`;
     return `<tr>
       ${td(i+1,{muted:true,width:_PRO_NUM_W})}
       ${td(esc(t.name||'—'),{bold:true,width:_PRO_TENANT_W,ellipsis:true})}
@@ -7049,6 +7058,7 @@ function renderAdminDashboard(){
       ${td(dateStr?fmtDate(dateStr):'—',{color:isIn?'#065F46':'#B91C1C',width:_PRO_DATE_W})}
       ${rentalCell}${formulaCell}${proRateCell}
       ${td(noticeCb,{center:true,width:_PRO_NOTIFIED_W})}
+      ${td(decisionBadge,{center:true,width:_PRO_DECISION_W})}
       ${td(viewBtn(t.id),{right:true,width:_PRO_VIEW_W})}
       ${td(copyBtn,{center:true,width:_PRO_COPY_W})}
     </tr>`;
@@ -7061,6 +7071,7 @@ function renderAdminDashboard(){
     {label:'Rental/mo',right:true,width:_PRO_RENTAL_W},{label:'Formula',right:true,width:_PRO_FORMULA_W},
     {label:'Pro-Rate',right:true,width:_PRO_PRORATE_W},
     {label:'Notified',center:true,width:_PRO_NOTIFIED_W},
+    {label:'Decision',center:true,width:_PRO_DECISION_W},
     {label:'',right:true,width:_PRO_VIEW_W},
     {label:'Copy',center:true,width:_PRO_COPY_W},
   );
