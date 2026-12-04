@@ -17490,6 +17490,22 @@ async function buildReport(){
   const myGen = ++_buildReportGen;
   const stillCurrent = () => myGen === _buildReportGen;
 
+  // state.tenants only holds ACTIVE tenants at boot (moved-out ones are
+  // lazy-loaded elsewhere, e.g. the Tenants > Moved Out sub-tab, to keep
+  // the initial payload small) — so a report for a past month whose room
+  // was occupied by someone now moved out would silently come up blank
+  // UNLESS that sub-tab happened to already be visited this session. The
+  // Income Report needs every tenant, any month, regardless of what else
+  // has been opened — so make sure the full set (active + moved-out) is
+  // loaded before gathering data for it. Shares the same flag the Admin
+  // dashboard uses, so this only actually fetches once per session (reset
+  // on a sidebar month change — see pickMonth()).
+  if(!state._movedOutLoaded){
+    state._movedOutLoaded = true;
+    await loadTenants({includeMovedOut:true});
+    if(!stillCurrent()) return; // a newer buildReport() has since started
+  }
+
   const propId = $('#rptProp').value;
   const mv = $('#rptMonth').value;
   if(!propId||!mv){ $('#rptStatus').textContent='Pick property + month to preview.'; return; }
