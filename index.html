@@ -11156,21 +11156,34 @@ async function moveOutTenant(id){
     //     first-month pro-rate row is now wrong (it assumed they'd stay until
     //     month-end). Delete it; the user records the corrected partial-stay
     //     amount via the move-out pro-rate detection flow when they next
-    //     enter a payment.
+    //     enter a payment. BUT NEVER if that move-in month's report is
+    //     already LOCKED (admin-checked + manager-verified) — a locked
+    //     month must stay exactly as it was signed off, full stop, even
+    //     when a LATER action (a move-out recorded in a different month)
+    //     is what triggers this cleanup. Deleting it here used to leave the
+    //     room's income silently blank for that already-verified month,
+    //     with nothing auto-replacing it since the auto-create-on-next-
+    //     build logic also skips locked months — so the row just vanished
+    //     for good until someone noticed and manually re-entered it.
     const moveOutD = parseISODateLocal(dateStr);
     if(t.agreement_start && !isNaN(moveOutD)){
       const startD = parseISODateLocal(t.agreement_start);
       if(!isNaN(startD)
          && moveOutD.getFullYear()===startD.getFullYear()
          && moveOutD.getMonth()===startD.getMonth()){
-        const {error: pErr} = await sb.from('rental_payments').delete()
-          .eq('property_id', t.property_id)
-          .eq('year',  startD.getFullYear())
-          .eq('month', startD.getMonth()+1)
-          .eq('payment_kind', 'first_month_prorate')
-          .eq('room_code', t.room_code);
-        if(pErr) toast('Could not clean up auto pro-rate row: '+pErr.message,'warn');
-        await loadPayments();
+        const startY = startD.getFullYear(), startM = startD.getMonth()+1;
+        if(isReportLocked(t.property_id, startY, startM)){
+          toast(`🔒 ${MONTHS_FULL[startM-1]} ${startY} is locked — this tenant's move-in pro-rate was left untouched there. Unlock that month first if you need to correct it.`, 'warn');
+        } else {
+          const {error: pErr} = await sb.from('rental_payments').delete()
+            .eq('property_id', t.property_id)
+            .eq('year',  startY)
+            .eq('month', startM)
+            .eq('payment_kind', 'first_month_prorate')
+            .eq('room_code', t.room_code);
+          if(pErr) toast('Could not clean up auto pro-rate row: '+pErr.message,'warn');
+          await loadPayments();
+        }
       }
     }
 
