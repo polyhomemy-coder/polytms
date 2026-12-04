@@ -2914,6 +2914,27 @@ function _propPassesGlobalFilter(p){
   return true;
 }
 
+// Same sidebar scoping (city/model/unit-type/admin) as
+// _propPassesGlobalFilter, but WITHOUT excluding inactive properties — used
+// only by the Income Report's own property dropdown. Every other picker in
+// the app should keep routing through _propPassesGlobalFilter (you don't
+// want to log a NEW payment or assign a NEW tenant against a dead unit),
+// but the Income Report specifically must stay able to reach an inactive
+// property's already-LOCKED historical reports — marking a property
+// inactive must never make its past months unreachable.
+function _propPassesGlobalFilterInclInactive(p){
+  if(!p) return true;
+  const cityFil  = state.propCityFilter  || [];
+  const typeFil  = state.propTypeFilter  || [];
+  const modelFil = state.propModelFilter || [];
+  const adminFil = state.propAdminFilter || [];
+  if(cityFil.length  && !cityFil.includes(p.city || '__none__')) return false;
+  if(typeFil.length  && !typeFil.includes(p.unit_type || 'other_unit')) return false;
+  if(modelFil.length && !modelFil.includes(p.model || '__none__')) return false;
+  if(adminFil.length && !adminFil.includes(p.created_by || '__none__')) return false;
+  return true;
+}
+
 // A property only "existed" for a given (year, month) if it was created on
 // or before that month's last day. This keeps historical months a frozen,
 // closed snapshot — a unit added in August won't inflate July's property/
@@ -6012,13 +6033,17 @@ function _fillRptPropWithStatus(){
   const el = $('#rptProp'); if(!el) return;
   const mv = $('#rptMonth')?.value;
   const [y, m] = mv ? mv.split('-').map(Number) : [state.year, state.month];
-  const filteredProps = (state.properties||[]).filter(p=>_propPassesGlobalFilter(p));
+  // Deliberately includes inactive properties (see
+  // _propPassesGlobalFilterInclInactive) — marking a unit inactive must
+  // never make its already-locked past months unreachable here, even
+  // though every OTHER property picker in the app rightly hides it.
+  const filteredProps = (state.properties||[]).filter(p=>_propPassesGlobalFilterInclInactive(p));
   const cur = el.value;
   // A native <select>'s options are plain text — there's no CSS column to
   // right-align the admin/manager status against, so pad with a dot leader
   // (like a restaurant menu) out to the longest label instead, so the
   // status reads as a roughly-aligned column rather than drifting per row.
-  const labels = filteredProps.map(p => `${p.condo} · ${p.unit}`);
+  const labels = filteredProps.map(p => `${p.active===false?'⛔ ':''}${p.condo} · ${p.unit}`);
   const maxLen = Math.max(0, ...labels.map(l=>l.length));
   el.innerHTML = filteredProps.map((p,i)=>{
     const r = _findReportStatus(p.id, y, m);
@@ -11111,6 +11136,21 @@ async function moveOutTenant(id){
     };
     const {error: tErr} = await sb.from('tenants').update(tPayload).eq('id', id);
     if(tErr) throw tErr;
+    // Mirror the update onto the in-memory tenant object immediately — the
+    // loadTenants() call near the end of this flow re-fetches ACTIVE-ONLY
+    // tenants from the DB and merges in "already-loaded moved-out rows"
+    // from whatever's currently in state.tenants (filtered on t.active===
+    // false). Without this line, `t` in memory is still active:true at
+    // that point (nothing here had set it), so it matches NEITHER the
+    // fresh active-only fetch (DB already has him inactive) NOR the
+    // moved-out merge bucket (in-memory copy still says active) — he
+    // silently vanishes from state.tenants entirely. That then breaks
+    // every month's Income Report for his room, including already-LOCKED
+    // past months — not because their data changed, but because the
+    // tenant record needed to even LOOK UP that room's history was gone
+    // from memory. frozenTenant()/tenancySnapshot only freeze RATES for a
+    // locked month; they don't help if the tenant can't be found at all.
+    Object.assign(t, tPayload);
 
     // 1b) If the tenant moves out IN their move-in month, the auto-recorded
     //     first-month pro-rate row is now wrong (it assumed they'd stay until
@@ -11329,6 +11369,7 @@ async function openMoveOutDetails(id){
     payload.updated_at = new Date().toISOString();
     const {error} = await sb.from('tenants').update(payload).eq('id', id);
     if(error) throw error;
+    Object.assign(t, payload);
     await loadTenants(); renderTenants();
     // Reopen the view so the user immediately sees the saved info.
     setTimeout(()=>openTenantView(id), 50);
@@ -11338,14 +11379,23 @@ async function openMoveOutDetails(id){
 async function reactivateTenant(id){
   const t = state.tenants.find(x=>x.id===id); if(!t) return;
   if(!await confirmModal(`Mark "${t.name}" as active again?\n\nThis only changes the active flag — any "Deposit Forfeited" entry that was recorded in Extra Income remains in the books.`,{confirmText:'Reactivate',danger:false})) return;
-  const {error} = await sb.from('tenants').update({
+  const payload = {
     active: true,
     move_out_date: null,
     updated_at: new Date().toISOString(),
     // We deliberately leave deposit_forfeit_amount / deposit_refund_amount /
     // notes / remark intact, in case the user just clicked the wrong button.
-  }).eq('id', id);
+  };
+  const {error} = await sb.from('tenants').update(payload).eq('id', id);
   if(error) return toast(error.message,'bad');
+  // Mirror onto the in-memory object BEFORE the loadTenants() below — same
+  // reasoning as moveOutTenant(): that call's merge logic decides who
+  // counts as "already-loaded moved-out" by reading t.active off whatever's
+  // currently in state.tenants. Without this, `t` here is still active:
+  // false in memory at that point, so he'd get swept into the moved-out
+  // bucket AND show up again in the fresh active-only DB fetch — one
+  // tenant, two stale/duplicate entries in state.tenants.
+  Object.assign(t, payload);
   await loadTenants(); renderTenants(); renderProperties();
   toast(t.name+' reactivated');
 }
