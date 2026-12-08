@@ -13153,7 +13153,13 @@ async function _detectRoomPaymentKind(tenant, pid, amt, rem, excludeId){
     const isSecondMonth =
       (state.year === pr.moveInYear && state.month === pr.moveInMonth + 1) ||
       (state.year === pr.moveInYear+1 && pr.moveInMonth===12 && state.month===1);
-    if(isSecondMonth && Math.abs(amt - pr.total) < 0.5){
+    // Tolerance widened from 0.5 to 10 — a tenant re-sending roughly the
+    // same pro-rate figure a month later is very often off by a few RM
+    // (rounding, a transfer fee deducted, OCR misreading the receipt),
+    // and a real-world RM1-2 difference used to miss this match entirely,
+    // silently falling through to a plain payment instead of prompting
+    // for advance-covered — exactly the case this detection exists for.
+    if(isSecondMonth && Math.abs(amt - pr.total) < 10){
       const fullMonAC = tenantRentForProperty(tenant, pid);
       if(await confirmModal(
         `RM ${fmt(amt)} matches ${tenant.name}'s 1st-month pro-rate (RM ${pr.total}).\n\n`+
@@ -16427,6 +16433,19 @@ function buildReportLineMap(P, ctx, roomTenancies, year, month){
   (allTenants||[]).forEach(rawT=>{
     if(rawT.property_id === P.id) return;   // same-property — handled above
     const t = frozenTenant(rawT);
+    // allTenants holds EVERY tenant ever, any property, active or long
+    // moved-out — with no date filter here, a tenant whose tenancy (and
+    // carpark) ended months ago still got considered for THIS report's
+    // month, as long as her own home property happened to have SOME room
+    // payment this month that numerically matched HER stale expected total
+    // (room + carpark, from her own now-irrelevant rates) — e.g. a brand
+    // new tenant who replaced her in that same room, whose rent coincidentally
+    // matched. That silently credited a carpark to someone who'd already
+    // moved out, in a month they were never even renting it. Skip her
+    // entirely unless her own tenancy actually overlaps THIS report's
+    // (year, month) — same date logic every other tenancy-aware pass here
+    // already uses.
+    if(!tenancyForMonth([t], year, month).length) return;
     // Either carpark (1 or 2) may belong to this property.
     const claims = [];
     if(t.carpark  && Number(t.carpark_rental||0)>0  && (t.carpark_property_id  || t.property_id)===P.id)
@@ -16453,14 +16472,24 @@ function buildReportLineMap(P, ctx, roomTenancies, year, month){
       if(cpPay){
         return;
       }
-      // Fallback: full-month combined payment on the room property
-      const homePay = (allPayments||[]).find(p=>
-        p.item_type==='room' &&
-        p.property_id===t.property_id &&
-        (p.room_code||'').toUpperCase()===(t.room_code||'').toUpperCase()
-      );
-      if(!homePay) return;
-      if(Math.abs(Number(homePay.amount||0) - expected) >= 0.01) return;
+      // Fallback: full-month combined payment on the room property — SUMMED
+      // across every 'room'-type row the tenant has there this month, not
+      // just one. The Payments Ledger only tracks cash against a tenant's
+      // TOTAL contract (see saveAllReceipts) and doesn't try to tag which
+      // receipt is "for the room" vs "for the carpark" — so two separate
+      // receipts (e.g. RM600 on the 4th, RM120 on the 11th) land as TWO
+      // separate 'room'-type rows at the tenant's own property, neither of
+      // which alone matches the combined expected total. A single-row
+      // .find() here used to require one receipt to exactly equal the
+      // whole room+carpark contract, silently missing the cross-property
+      // carpark's share whenever the tenant paid it separately.
+      const homeTotal = (allPayments||[])
+        .filter(p=> p.item_type==='room' && !p.prorate_unconfirmed &&
+          p.property_id===t.property_id &&
+          (p.room_code||'').toUpperCase()===(t.room_code||'').toUpperCase()
+        ).reduce((s,p)=>s+Number(p.amount||0), 0);
+      if(homeTotal<=0) return;
+      if(Math.abs(homeTotal - expected) >= 0.01) return;
       ensureLine('carpark', c.lot).rental += c.full;
     });
   });
@@ -19181,7 +19210,10 @@ async function saveAllReceipts(){
     const isSecondMonth =
       (state.year === pr.moveInYear && state.month === pr.moveInMonth + 1) ||
       (state.year === pr.moveInYear+1 && pr.moveInMonth===12 && state.month===1);
-    if(isSecondMonth && Math.abs((Number(r.amount)||0) - pr.total) < 0.5){
+    // Same widened tolerance as _detectRoomPaymentKind — a real transfer
+    // re-sending the move-in pro-rate amount a month later is often off by
+    // a few RM (rounding, bank fee, OCR misread), not an exact match.
+    if(isSecondMonth && Math.abs((Number(r.amount)||0) - pr.total) < 10){
       acCandidates.push({r, tenant});
     }
   }
@@ -19299,30 +19331,48 @@ async function saveAllReceipts(){
         // Payments Ledger's only job here is DATA ENTRY: how much did the
         // tenant pay, and does the running total (this receipt plus
         // anything already recorded this month) still fit inside their
-        // TOTAL contract (room + carpark combined)? It does NOT try to
-        // work out how much of that cash is "for the room" vs "for the
-        // carpark" — that split is the Rent Collection Status / Income
-        // Report's job, derived from the tenant's contract at display
-        // time (see buildReportLineMap). So a receipt here only ever
-        // produces at most two rows: the portion that still fits the
-        // combined contract (item_type:'room', the generic "rent"
-        // bucket), and whatever's left over beyond the full contract as
-        // a 'penalty' row (excluded from income until manually included).
-        // Checked against the RUNNING total for the month — already-saved
-        // rows plus anything already queued earlier in THIS SAME batch —
-        // not just this one receipt alone, so two separate receipts that
-        // individually look fine (e.g. RM1,050 then RM100 against an
-        // RM1,100 contract) still get caught and split on the second one.
+        // TOTAL contract? It does NOT try to work out how much of that
+        // cash is "for the room" vs a SAME-property "for the carpark" —
+        // that split is the Rent Collection Status / Income Report's job,
+        // derived from the tenant's contract at display time (see
+        // buildReportLineMap). A CROSS-property carpark is different: its
+        // cash belongs on a DIFFERENT property's books entirely, so unlike
+        // a same-property carpark there's no later pass that can ever
+        // recover it from a lump 'room' row — it must be split out into
+        // its own proper 'carpark' row, under the carpark's OWN property,
+        // right here at entry time, or it's gone for good (previously
+        // misread as "beyond contract" and excluded from income
+        // everywhere, on BOTH properties, even though it's real rent).
         if(!kind){
-          const fullExpected = tenantRentForProperty(tenant, r.property_id);
+          const crossCp = [];
+          if(tenant.carpark && Number(tenant.carpark_rental||0)>0){
+            const cpProp = tenant.carpark_property_id || tenant.property_id;
+            if(cpProp !== r.property_id) crossCp.push({lot: normCarpark(tenant.carpark), full: Number(tenant.carpark_rental||0), propId: cpProp});
+          }
+          if(tenant.carpark2 && Number(tenant.carpark2_rental||0)>0){
+            const cp2Prop = tenant.carpark2_property_id || tenant.property_id;
+            if(cp2Prop !== r.property_id) crossCp.push({lot: normCarpark(tenant.carpark2), full: Number(tenant.carpark2_rental||0), propId: cp2Prop});
+          }
+          // tenantRentForProperty already folds in any SAME-property
+          // carpark alongside the room — only cross-property ones need
+          // adding separately here.
+          const fullExpected = tenantRentForProperty(tenant, r.property_id) + crossCp.reduce((s,c)=>s+c.full,0);
+          const paidTowardCrossCp = (lot, propId) => (state.payments||[])
+            .filter(p=> p.property_id===propId && p.year===state.year && p.month===state.month &&
+              p.item_type==='carpark' && normCarpark(p.room_code)===lot)
+            .reduce((s,p)=>s+Number(p.amount||0),0)
+            + rows.filter(q=> q.property_id===propId && q.year===state.year && q.month===state.month &&
+                q.item_type==='carpark' && normCarpark(q.room_code)===lot
+              ).reduce((s,q)=>s+Number(q.amount||0),0);
           const alreadyPaid = _roomCarparkPaidSoFar(tenant, r.property_id, state.year, state.month)
             + rows.filter(q=> q.property_id===r.property_id && q.year===state.year && q.month===state.month &&
                 q.item_type==='room' && q.room_code===code
-              ).reduce((s,q)=>s+Number(q.amount||0),0);
+              ).reduce((s,q)=>s+Number(q.amount||0),0)
+            + crossCp.reduce((s,c)=>s+paidTowardCrossCp(c.lot, c.propId), 0);
           if(fullExpected>0 && (alreadyPaid + amt) > fullExpected + 0.5){
             const budget = Math.max(0, +(fullExpected - alreadyPaid).toFixed(2));
             const amtToRecord = Math.min(amt, budget);
-            const over = +(amt - amtToRecord).toFixed(2);
+            let over = +(amt - amtToRecord).toFixed(2);
             const alreadyNote = alreadyPaid>0.5 ? ` (RM ${fmt(alreadyPaid)} already recorded this month)` : '';
             if(amtToRecord>0){
               rows.push({
@@ -19332,6 +19382,28 @@ async function saveAllReceipts(){
                 remark: `Imported from ${r.filename}${alreadyNote}`,
                 payment_kind: null,
               });
+            }
+            // Fill each cross-property carpark's own remaining budget
+            // before anything left over falls to a true 'penalty' row.
+            // Never writes into a carpark's property+month that's already
+            // locked (sign-off done) — same rule _ensureCrossPropertyCarparkPayment
+            // follows; that share just falls through toward 'penalty'
+            // instead, same as unlock-then-add-manually would require.
+            for(const c of crossCp){
+              if(over<=0) break;
+              if(isReportLocked(c.propId, state.year, state.month)) continue;
+              const cpBudget = Math.max(0, +(c.full - paidTowardCrossCp(c.lot, c.propId)).toFixed(2));
+              const cpPortion = +Math.min(over, cpBudget).toFixed(2);
+              if(cpPortion>0){
+                rows.push({
+                  property_id: c.propId, year:state.year, month:state.month,
+                  item_type:'carpark', room_code:c.lot, amount: cpPortion,
+                  paid_on: r.date||null,
+                  remark: `Imported from ${r.filename} · ${tenant.name}'s carpark share (combined with Room ${code}'s payment at a different unit).${alreadyNote}`,
+                  payment_kind: null,
+                });
+                over = +(over - cpPortion).toFixed(2);
+              }
             }
             if(over>0){
               rows.push({
