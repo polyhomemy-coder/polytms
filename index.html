@@ -2677,6 +2677,49 @@ function tenantRentForProperty(t, propId){
   return total;
 }
 
+// A renewal (recontractTenant) overwrites room_rental/carpark_rental/
+// carpark2_rental on the tenant row IMMEDIATELY, even when the new term
+// (and its new price) only starts on a FUTURE date — current_term_start.
+// Every live computation that just reads t.room_rental directly used to
+// pick up the NEW rate right away for every month, including months still
+// under the OLD contract (e.g. renewing in December for a term starting
+// 1 Jan showed the new price as "due" for December itself, making a
+// correctly-paid old-rate payment look like an underpayment/"Unmatch").
+// rate_history (see recontractTenant) keeps one entry per past renewal —
+// {effective_from, room_rental, carpark_rental, carpark2_rental} — the
+// rates that applied for any month STRICTLY BEFORE effective_from. This
+// walks that history to find which "era" (year, month) falls into, and
+// only falls back to the tenant's current live rates when no renewal's
+// effective_from is still in the future relative to that month — i.e.
+// the report month is already on/after the latest renewal.
+function _ratesForMonth(t, y, m){
+  const live = {
+    room_rental: Number(t?.room_rental||0),
+    carpark_rental: Number(t?.carpark_rental||0),
+    carpark2_rental: Number(t?.carpark2_rental||0),
+  };
+  const hist = Array.isArray(t?.rate_history) ? t.rate_history : [];
+  if(!hist.length) return live;
+  const monthEnd = new Date(y, m, 0, 23, 59, 59, 999);
+  // Among entries whose effective_from is still AFTER this report month,
+  // the one with the EARLIEST effective_from is the renewal immediately
+  // following this month — its stored rates are what was actually active
+  // during (y, m).
+  let best = null;
+  for(const entry of hist){
+    if(!entry || !entry.effective_from) continue;
+    const eff = parseISODateLocal(entry.effective_from);
+    if(isNaN(eff) || eff <= monthEnd) continue; // this renewal already applied by (y,m)
+    if(!best || eff < parseISODateLocal(best.effective_from)) best = entry;
+  }
+  if(!best) return live;
+  return {
+    room_rental: Number(best.room_rental||0),
+    carpark_rental: Number(best.carpark_rental||0),
+    carpark2_rental: Number(best.carpark2_rental||0),
+  };
+}
+
 // Human-readable labels for expense categories
 const EXP_CAT_LABELS = {
   management_fee:  'Management Fee',
@@ -10610,6 +10653,24 @@ function recontractTenant(id){
       if(newRental !== oldRental) tPatch.room_rental    = newRental;
       if(hasCarpark && newCp !== oldCarpark) tPatch.carpark_rental = newCp;
       if(hasCarpark2 && newCp2 !== oldCarpark2) tPatch.carpark2_rental = newCp2;
+      // Record the OLD rates in rate_history whenever a renewal changes
+      // the price — room_rental etc. get overwritten to the NEW rate right
+      // now, even though the new term (and its new price) only actually
+      // starts on newTermStart. Any report for a month still BEFORE that
+      // date needs to keep seeing the old rate as what was contractually
+      // due then — see _ratesForMonth, consulted by both Rent Collection
+      // Status and the Income Report for any not-yet-locked month.
+      const priceChanged = (newRental !== oldRental)
+        || (hasCarpark && newCp !== oldCarpark)
+        || (hasCarpark2 && newCp2 !== oldCarpark2);
+      if(priceChanged){
+        tPatch.rate_history = [...(Array.isArray(t.rate_history) ? t.rate_history : []), {
+          effective_from: newTermStart,
+          room_rental: oldRental,
+          carpark_rental: hasCarpark ? oldCarpark : 0,
+          carpark2_rental: hasCarpark2 ? oldCarpark2 : 0,
+        }];
+      }
       const {error: tErr} = await sb.from('tenants').update(tPatch).eq('id', t.id);
       if(tErr) throw tErr;
 
@@ -13387,9 +13448,14 @@ function _tenantMonthRentStatus(t, y, m){
     const cp2Paid = t.carpark2 ? state.payments
       .filter(p=> p.property_id===cp2Prop && p.item_type==='carpark' && (p.room_code||'').toUpperCase()===(t.carpark2||'').toUpperCase() && !p.prorate_unconfirmed)
       .reduce((s,p)=>s+Number(p.amount||0),0) : 0;
-    const expectedRoomFull = Number(t.room_rental||0);
-    const expectedCpFull   = Number(t.carpark_rental||0);
-    const expectedCp2Full  = Number(t.carpark2_rental||0);
+    // Uses whatever rate was ACTUALLY in force during (y, m) — not
+    // necessarily the tenant's current live rate, which a renewal already
+    // overwrites the moment it's saved even when the new price only takes
+    // effect on a future date (see _ratesForMonth).
+    const _ratesThisMonth = _ratesForMonth(t, y, m);
+    const expectedRoomFull = _ratesThisMonth.room_rental;
+    const expectedCpFull   = _ratesThisMonth.carpark_rental;
+    const expectedCp2Full  = _ratesThisMonth.carpark2_rental;
     let expectedRoom = expectedRoomFull;
     let expectedCp   = expectedCpFull;
     let expectedCp2  = expectedCp2Full;
@@ -16098,18 +16164,31 @@ function buildReportLineMap(P, ctx, roomTenancies, year, month){
   // text — or even the room/carpark split — shown on an already-locked
   // past month. frozenTenant() substitutes in the rates captured at lock
   // time wherever a snapshot entry exists, so every calculation below stays
-  // consistent with history. No effect on unlocked months (tenancySnapshot
-  // is null/cleared there, so this returns `t` unchanged).
+  // consistent with history.
+  // For an UNLOCKED month (no snapshot yet), a different gap used to bite:
+  // recontractTenant() overwrites room_rental/carpark_rental immediately,
+  // even when the new price only takes effect on a FUTURE current_term_start
+  // date — so renewing in December for a term starting 1 Jan made December's
+  // (still unlocked) report immediately show January's new rate, flagging a
+  // correctly-paid OLD-rate payment as underpaid. _ratesForMonth consults
+  // the tenant's rate_history (written by recontractTenant) to recover
+  // whichever rate was actually in force during THIS report's (year, month).
   const frozenTenant = (t) => {
-    if(!t || !t.id || !tenancySnapshot) return t;
-    const snap = tenancySnapshot[String(t.id)];
-    if(!snap) return t;
-    return {
-      ...t,
-      room_rental:     snap.room_rental     ?? t.room_rental,
-      carpark_rental:  snap.carpark_rental  ?? t.carpark_rental,
-      carpark2_rental: snap.carpark2_rental ?? t.carpark2_rental,
-    };
+    if(!t || !t.id) return t;
+    if(tenancySnapshot){
+      const snap = tenancySnapshot[String(t.id)];
+      if(snap) return {
+        ...t,
+        room_rental:     snap.room_rental     ?? t.room_rental,
+        carpark_rental:  snap.carpark_rental  ?? t.carpark_rental,
+        carpark2_rental: snap.carpark2_rental ?? t.carpark2_rental,
+      };
+    }
+    const hist = _ratesForMonth(t, year, month);
+    if(hist.room_rental===Number(t.room_rental||0) &&
+       hist.carpark_rental===Number(t.carpark_rental||0) &&
+       hist.carpark2_rental===Number(t.carpark2_rental||0)) return t;
+    return { ...t, room_rental: hist.room_rental, carpark_rental: hist.carpark_rental, carpark2_rental: hist.carpark2_rental };
   };
   const lineMap = new Map();
   const keyOf = (type, code)=> type+'|'+code;
