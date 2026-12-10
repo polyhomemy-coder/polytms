@@ -334,7 +334,7 @@
      seam between a main row and its own note row (when present) has no
      border, so the note doesn't look detached from its room. */
   #rentStatusTable > tbody > tr.col-row-mid > td{border-bottom:none}
-  #rentStatusTable > tbody > tr.col-row-end > td{border-bottom:1.5px solid #CBD5E1}
+  #rentStatusTable > tbody > tr.col-row-end > td{border-bottom:1.5px solid #B0BEC9}
   /* Expand/collapse toggles on the Room Rental & Ledger column groups — a
      visible pill so they read as clickable controls, not stray glyphs. */
   .col-toggle-btn{
@@ -13748,7 +13748,7 @@ function toggleColAddRow(tenantId){
 // table's thead) line up with the actual data in every row.
 // Description column capped at 43% of the Ledger column's own width (down
 // from an unconstrained "takes all remaining space" originally).
-const LEDGER_COLGROUP = '<colgroup><col style="width:78px"><col style="width:71px"><col style="width:43%"><col style="width:104px"></colgroup>';
+const LEDGER_COLGROUP = '<colgroup><col style="width:78px"><col style="width:57px"><col style="width:36.5%"><col style="width:104px"></colgroup>';
 function setColFilter(status){
   state.rentStatusFilter = status;
   renderCollection();
@@ -13826,7 +13826,7 @@ function _colLedgerRowHtml(r){
   const canEdit = _editAllowed('income','ledger');
   return `<tr style="border-bottom:1px solid #F1F5F9">
     <td class="text-xs" style="padding:5px 8px;color:#64748B">${fmtDate(r.paid_on)}</td>
-    <td class="num text-xs" style="padding:5px 8px">${fmt(r.amount)}</td>
+    <td class="num text-xs" style="padding:5px 8px;text-align:center">${fmt(r.amount)}</td>
     <td class="text-xs" style="padding:5px 8px;color:#64748B">${esc(r.remark||'')}${note}</td>
     <td class="text-right whitespace-nowrap" style="padding:5px 8px">
       ${canEdit ? `
@@ -14029,10 +14029,16 @@ function renderRentStatus(pid){
     // Pro-rate notice chips (1st/2nd-month, move-out) laid out on their own
     // line under Condo/Unit/Room — the Room column alone was too narrow for
     // this text, which was wrapping character-by-character.
+    // Keep the same two section dividers the main row shows (Paid RM's
+    // darker line, Ledger's lighter line) running straight through this row
+    // too — only merge the chip's own cell as far as Contract (RM) so it has
+    // plenty of width for long text without spilling across either divider.
     const proChipsRow = !proChips ? '' : `<tr class="${grpCls} col-row-end">
       <td></td>
-      <td colspan="3" style="padding-top:0">${proChips}</td>
-      <td colspan="${colCount-4}"></td>
+      <td colspan="${colCount-4}" style="padding-top:0">${proChips}</td>
+      <td style="border-left:2px solid #94A3B8"></td>
+      <td></td>
+      <td style="border-left:2px solid #CBD5E1"></td>
     </tr>`;
     // Ledger entries + quick-add live inline in the main row's Ledger cell
     // — reusing the Ledger tab's own row markup/actions
@@ -14080,7 +14086,7 @@ function renderRentStatus(pid){
       <div style="padding:0 8px 4px;display:flex;align-items:center;justify-content:flex-start;gap:6px"><button class="col-toggle-btn" onclick="toggleLedgerCol()" title="Collapse Ledger column">▶</button>Ledger</div>
       <table style="width:100%;border-collapse:collapse">${LEDGER_COLGROUP}<tr>
         <th style="text-align:left;padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Date</th>
-        <th class="num" style="padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Amount</th>
+        <th class="num" style="padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8;text-align:center">Amount</th>
         <th style="text-align:left;padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Description</th>
         <th></th>
       </tr></table>
