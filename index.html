@@ -327,6 +327,14 @@
   table.data th{background:#E8F8FA;color:var(--brand);font-weight:700;text-transform:uppercase;font-size:11px;letter-spacing:.4px;padding:10px 12px;text-align:left;border-bottom:1px solid #C8EDF2}
   table.data td{padding:10px 12px;border-bottom:1px solid var(--line);background:#fff}
   table.data tr:hover td{background:#FFF4E0}
+  /* Rent Collection Status: each tenant's row-group (main row + its optional
+     pro-rate note row underneath) should read as one block. The divider
+     between tenant blocks is a touch darker than --line so rooms are easy
+     to tell apart without being the most eye-catching line on the page; the
+     seam between a main row and its own note row (when present) has no
+     border, so the note doesn't look detached from its room. */
+  #rentStatusTable > tbody > tr.col-row-mid > td{border-bottom:none}
+  #rentStatusTable > tbody > tr.col-row-end > td{border-bottom:1.5px solid #CBD5E1}
   /* Generic inline "add row" — amber tint, dashed top border, no bottom border so
      it visually clamps to the bottom of the table as an "input area". Shared by
      the Expenses, Aircon, and Extra Income tabs. */
@@ -2129,17 +2137,24 @@
       <div class="section-title">Income <span class="help ml-2" id="rentalMonthLbl"></span></div>
       <div id="subtabs" class="flex items-center gap-1 bg-[#E8F8FA] rounded-xl p-1 flex-wrap">
         <span class="subtab-btn active" data-sub="collection">📋 Rent Collection Status</span>
-        <span class="subtab-btn" data-sub="ledger">💰 Payments Ledger</span>
         <span class="subtab-btn" data-sub="aircon">❄️ Aircon Top-ups</span>
         <span class="subtab-btn" data-sub="extra">➕ Extra Income</span>
       </div>
     </div>
 
-    <!-- SUB-PANE: PAYMENTS LEDGER ------------------------------- -->
-    <div class="subtab-pane hidden-force" data-subpane="ledger">
+    <!-- SUB-PANE: RENT COLLECTION STATUS (+ nested Payments Ledger) -->
+    <div class="subtab-pane" data-subpane="collection">
+      <div id="colKpiRow" class="mb-3"></div>
       <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
-        <div class="help">Every individual payment row for this month — edit/delete here.</div>
-        <div class="flex gap-2 items-center flex-wrap">
+        <div id="colInnerTabs" class="flex items-center gap-1 bg-[#F1F5F9] rounded-xl p-1">
+          <span class="subtab-btn active" data-colview="overview" onclick="setColInnerView('overview')">📋 Overview</span>
+          <span class="subtab-btn" data-colview="ledger" onclick="setColInnerView('ledger')">⚠️ Unmatched Payments</span>
+        </div>
+        <div data-colview="overview" class="flex items-center gap-2 flex-wrap">
+          <button id="btnCollectionUpload" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#EEF7F8] text-[color:var(--brand)] border border-[color:var(--line)]" onclick="openReceiptUpload()">📤 Upload Receipts</button>
+          <select id="colSelProp" class="input !w-auto !text-xs"></select>
+        </div>
+        <div data-colview="ledger" class="hidden-force flex items-center gap-2 flex-wrap">
           <select id="paySelProp" class="input !w-auto !text-xs"></select>
           <select id="paySourceFilter" class="input !w-auto !text-xs" onchange="renderPayments()" title="Filter by how each row was entered">
             <option value="">All sources</option>
@@ -2148,49 +2163,60 @@
             <option value="auto">🔄 Move-in/out auto-generated</option>
           </select>
           <button id="btnLedgerUpload" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#EEF7F8] text-[color:var(--brand)] border border-[color:var(--line)]" onclick="openReceiptUpload()">📤 Upload Receipts</button>
-          <button id="btnLedgerPrefill" class="btn-accent px-4 py-2 rounded-xl text-sm font-bold" onclick="prefillPayments()">⚡ Prefill from tenancy</button>
-          <button class="px-4 py-2 rounded-xl text-sm font-bold bg-[#DCFCE7] text-[#065F46] border border-[#86EFAC] hover:bg-[#BBF7D0]" onclick="exportPaymentsXlsx()">📊 Export Excel</button>
-          <button class="px-4 py-2 rounded-xl text-sm font-bold bg-[#FEE2E2] text-[#991B1B] border border-[#FCA5A5] hover:bg-[#FECACA]" onclick="exportPaymentsPdf()">📄 Export PDF</button>
+          <button class="px-4 py-2 rounded-xl text-sm font-bold bg-[#DCFCE7] text-[#065F46] border border-[#86EFAC] hover:bg-[#BBF7D0]" onclick="exportPaymentsXlsx(undefined, undefined, true)">📊 Export Excel</button>
+          <button class="px-4 py-2 rounded-xl text-sm font-bold bg-[#FEE2E2] text-[#991B1B] border border-[#FCA5A5] hover:bg-[#FECACA]" onclick="exportPaymentsPdf(undefined, undefined, true)">📄 Export PDF</button>
           <button id="btnLedgerAddRow" class="btn-brand px-4 py-2 rounded-xl text-sm font-bold" onclick="openPaymentModal()">+ Add Row</button>
         </div>
       </div>
-      <div class="card p-0 overflow-hidden">
-        <div class="px-5 py-3 flex items-center justify-between bg-[#F7FDFE] border-b border-[color:var(--line)]">
-          <div class="font-extrabold text-[color:var(--brand)]">🧾 All Payment Rows <span id="payMonthLbl" class="help ml-2"></span></div>
-          <div class="help">Edit or delete individual rows here.</div>
-        </div>
-        <div class="overflow-x-auto"><table class="data" id="payTable"></table></div>
-      </div>
-      <p class="help mt-2"><b>Upload Receipts</b> auto-extracts unit, room, amount and date from bank-transfer PDFs/images. &nbsp;·&nbsp; <b>Prefill from tenancy</b> copies this property's tenancy list (rooms + carparks) into this month, so you just have to tick/adjust. &nbsp;·&nbsp; <b>Export Excel/PDF</b> exports exactly what's shown here (Condo, Unit, Room, Tenant, Amount, Paid On, Remark) for reconciling against your bank statement.</p>
-    </div>
 
-    <!-- SUB-PANE: RENT COLLECTION STATUS ------------------------ -->
-    <div class="subtab-pane" data-subpane="collection">
-      <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
-        <div class="help">Compares each tenant's contract rental against payments received.</div>
-        <div class="flex gap-2 items-center flex-wrap">
-          <select id="colSelProp" class="input !w-auto !text-xs"></select>
-          <div id="colStatusFilter" class="flex items-center gap-1 bg-[#E8F8FA] rounded-xl p-1">
-            <span class="sf-pill active" data-sf="all">All</span>
-            <span class="sf-pill" data-sf="paid">✓ Paid</span>
-            <span class="sf-pill" data-sf="paid_more">✓ Paid &amp; More</span>
-            <span class="sf-pill" data-sf="unmatch">⚠ Unmatch</span>
-            <span class="sf-pill" data-sf="unpaid">✕ Unpaid</span>
+      <!-- INNER VIEW: Overview (Contract vs. Paid) -->
+      <div data-colview="overview">
+        <div class="card p-0 overflow-hidden">
+          <div class="px-5 py-3 bg-[#F7FDFE] border-b border-[color:var(--line)]">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div class="font-extrabold text-[color:var(--brand)]" style="font-size:22px">📋 Contract vs. Paid — Overview <span id="colMonthLbl" class="help ml-2"></span></div>
+              <div id="rentStatusSummary" class="help text-right"></div>
+            </div>
+            <div class="flex items-center justify-between flex-wrap gap-2 mt-1">
+              <div class="help">Contract rent vs. payments received this month.</div>
+              <div class="flex items-center gap-2 flex-wrap justify-end">
+                <select id="colSourceFilter" class="input !w-auto !text-xs" onchange="renderCollection()" title="Filter the Ledger entries shown by how each row was entered">
+                  <option value="">✓ All sources</option>
+                  <option value="manual">✍️ Manual key in</option>
+                  <option value="upload">📤 Upload receipt</option>
+                  <option value="auto">🔄 Move-in/out auto-generated</option>
+                </select>
+                <div style="position:relative">
+                  <button id="btnColExport" class="px-3 py-2 rounded-xl text-xs font-bold bg-[#EEF7F8] text-[color:var(--brand)] border border-[color:var(--line)]" onclick="toggleColExportMenu(event)">⬇ Export Ledger ▾</button>
+                  <div id="colExportMenu" class="hidden" style="position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);z-index:20;overflow:hidden;min-width:150px">
+                    <button class="block w-full text-left px-4 py-2 text-xs font-bold text-[#065F46] hover:bg-[#DCFCE7]" onclick="colExportXlsx()">📊 Export Excel</button>
+                    <button class="block w-full text-left px-4 py-2 text-xs font-bold text-[#991B1B] hover:bg-[#FEE2E2]" onclick="colExportPdf()">📄 Export PDF</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <button id="btnCollectionUpload" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#EEF7F8] text-[color:var(--brand)] border border-[color:var(--line)]" onclick="openReceiptUpload()">📤 Upload Receipts</button>
+          <div class="overflow-x-auto"><table class="data" id="rentStatusTable"></table></div>
+          <div id="colFilterBanner"></div>
         </div>
       </div>
-      <div class="card p-0 overflow-hidden">
-        <div class="px-5 py-3 flex items-center justify-between flex-wrap gap-2 bg-[#F7FDFE] border-b border-[color:var(--line)]">
-          <div>
-            <div class="font-extrabold text-[color:var(--brand)]">📋 Contract vs. Paid — Overview <span id="colMonthLbl" class="help ml-2"></span></div>
-            <div class="help">Matches each tenant's contract rental against payments received this month.</div>
+
+      <!-- INNER VIEW: Unmatched Payments (the former Payments Ledger sub-tab,
+           now filtered down to just what Overview can't show — a payment
+           whose room/carpark code doesn't belong to any currently active
+           tenant this month: an old tenant, a typo'd code, a data-entry
+           mistake. Everything else already shows inline on Overview. -->
+      <div data-colview="ledger" class="hidden-force">
+        <div class="help mb-3">Payments that don't match any currently active tenant this month — review, fix, or delete here.</div>
+        <div class="card p-0 overflow-hidden">
+          <div class="px-5 py-3 flex items-center justify-between bg-[#F7FDFE] border-b border-[color:var(--line)]">
+            <div class="font-extrabold text-[color:var(--brand)]">⚠️ Unmatched Payments <span id="payMonthLbl" class="help ml-2"></span></div>
+            <div class="help">Edit or delete individual rows here.</div>
           </div>
-          <div id="rentStatusSummary" class="help text-right"></div>
+          <div class="overflow-x-auto"><table class="data" id="payTable"></table></div>
         </div>
-        <div class="overflow-x-auto"><table class="data" id="rentStatusTable"></table></div>
+        <p class="help mt-2"><b>Upload Receipts</b> auto-extracts unit, room, amount and date from bank-transfer PDFs/images. &nbsp;·&nbsp; <b>Export Excel/PDF</b> exports exactly what's shown here (Condo, Unit, Room, Tenant, Amount, Paid On, Remark) for reconciling against your bank statement.</p>
       </div>
-      <p class="help mt-2">Status legend — <span class="chip badge-ok">✓ Paid</span> <span class="chip badge-warn">⚠ Unmatch</span> <span class="chip badge-bad">✕ Unpaid</span> &nbsp;·&nbsp; When a receipt is uploaded and the amount matches the contract, this flips to <b>Paid</b> automatically.</p>
     </div>
 
     <!-- SUB-PANE: AIRCON TOP-UPS -------------------------------- -->
@@ -2623,8 +2649,10 @@ let state = {
   year: new Date().getFullYear(),
   month: new Date().getMonth()+1,
   reportView: 'desktop',     // 'desktop' | 'mobile' — Desktop is default
-  rentalSub: 'collection',    // 'collection' | 'ledger' | 'aircon' | 'extra' — Income parent sub-pane
+  rentalSub: 'collection',    // 'collection' | 'aircon' | 'extra' — Income parent sub-pane (Payments Ledger now nests inside 'collection' — see colInnerView)
   rentStatusFilter: 'all',    // 'all' | 'paid' | 'unmatch' | 'unpaid'
+  colCollapseContract: false, // Rent Collection Status: hide Room Rental/Carpark Lot/Carpark Rental/Move in columns
+  colCollapseLedger: false,   // Rent Collection Status: hide the Ledger column
   tenantQuery: '',            // free-text search on tenants tab
   tenantMoveOutSort: null,    // null (grouped by property) | 'desc' (latest first) | 'asc' (earliest first) — Moved Out sub-tab only
   expenseCat: 'all',          // 'all' | 'management_fee' | 'rent_commission' | 'cleaning' | 'maintenance' | 'other'
@@ -3691,14 +3719,8 @@ document.addEventListener('click', e=>{
   fillPropertySelectors();
 });
 
-// --- Rent Collection status filter pills (paid/unmatch/unpaid/all) ---
-document.addEventListener('click', e=>{
-  const pill = e.target.closest('#colStatusFilter .sf-pill');
-  if(!pill) return;
-  state.rentStatusFilter = pill.dataset.sf;
-  document.querySelectorAll('#colStatusFilter .sf-pill').forEach(p=>p.classList.toggle('active', p.dataset.sf===state.rentStatusFilter));
-  renderCollection();
-});
+// Rent Collection status filtering now lives on the summary chips themselves
+// (see renderRentStatus's setColFilter calls) — no separate filter-pill bar.
 
 // --- Manager tab sub-tabs ---
 document.addEventListener('click', e=>{
@@ -5447,19 +5469,25 @@ async function _ensureFirstMonthProRateExpensesForImpl(propId, y, m){
     }
   }
   // Cross-property carpark pro-rate: tenants whose carpark (1 or 2) belongs to THIS
-  // property but their room is on a different property.
+  // property but their room — and so their OWN ledger, where this payment
+  // row actually gets stored/queried (see tenantLedgerContract) — is on a
+  // different property. cpByLot is keyed 't.property_id_LOT', not just LOT,
+  // since two cross tenants here can easily have two different home
+  // properties.
   const _insertCrossCarpark = async (cpByLot, t, lot, cpFull, isDual, startDateOverride) => {
     const s   = parseISODateLocal(startDateOverride || t.agreement_start);
     const sd  = s.getDate(), dim = new Date(s.getFullYear(), s.getMonth()+1, 0).getDate();
     const days    = dim - sd + 1;
     const cpShare = sd===1 ? cpFull : Math.ceil(cpFull * (days/dim));
     if(cpShare<=0) return;
+    if(isReportLocked(t.property_id, y, m)) return;
     const monStr = MONTHS[m-1];
     const remark = sd===1
       ? `🆕 New move-in (full ${monStr}): Carpark RM ${cpFull}`
       : `🆕 Move-in pro-rate ${sd}–${dim} ${monStr}: RM ${cpFull}/${dim}×${days} = RM ${cpShare}`;
     const kind = sd===1 ? null : 'first_month_prorate';
-    const existing = _pickExistingForEvent(cpByLot.get(lot), cpShare, 'first_month_prorate', isDual);
+    const key = t.property_id+'_'+lot;
+    const existing = _pickExistingForEvent(cpByLot.get(key), cpShare, 'first_month_prorate', isDual);
     if(existing){
       // Reconcile an untagged leftover row the same way room rows are —
       // always (re)tag once we know this is a pro-rate month for this
@@ -5475,14 +5503,14 @@ async function _ensureFirstMonthProRateExpensesForImpl(propId, y, m){
       return;
     }
     const {error} = await sb.from('rental_payments').insert({
-      property_id: propId, year: y, month: m,
+      property_id: t.property_id, year: y, month: m,
       item_type: 'carpark', room_code: lot,
       amount: cpShare, paid_on: startDateOverride || t.agreement_start, remark,
       payment_kind: kind,
     });
     if(!error){
       inserted++;
-      cpByLot.set(lot, [...(cpByLot.get(lot)||[]), {room_code:lot, amount:cpShare, payment_kind:kind}]);
+      cpByLot.set(key, [...(cpByLot.get(key)||[]), {room_code:lot, amount:cpShare, payment_kind:kind}]);
     }
   };
 
@@ -5494,16 +5522,19 @@ async function _ensureFirstMonthProRateExpensesForImpl(propId, y, m){
     return hasCross1 || hasCross2;
   });
   if(crossCpTenants.length){
-    const { data: cpPays } = await sb.from('rental_payments').select('id,room_code,amount,payment_kind')
-      .eq('property_id',propId).eq('year',y).eq('month',m).eq('item_type','carpark');
+    const homePropIds = [...new Set(crossCpTenants.map(t=>t.property_id))];
+    const { data: cpPays } = await sb.from('rental_payments').select('id,property_id,room_code,amount,payment_kind')
+      .in('property_id', homePropIds).eq('year',y).eq('month',m).eq('item_type','carpark');
     const cpByLotRaw = new Map();
     (cpPays||[]).forEach(p=>{
-      const lot = normCarpark(p.room_code);
-      if(!cpByLotRaw.has(lot)) cpByLotRaw.set(lot, []);
-      cpByLotRaw.get(lot).push(p);
+      const key = p.property_id+'_'+normCarpark(p.room_code);
+      if(!cpByLotRaw.has(key)) cpByLotRaw.set(key, []);
+      cpByLotRaw.get(key).push(p);
     });
     // DUAL LOTS: a carpark lot where a DIFFERENT tenant's carpark is moving
-    // out this same month — see _lotHasOtherCarparkMoveOut above.
+    // out this same month — see _lotHasOtherCarparkMoveOut above. Keyed by
+    // the physical lot's host property (propId), which is what determines
+    // whether two tenants are really sharing the same physical lot.
     const dualLots = new Set();
     crossCpTenants.forEach(t=>{
       [[t.carpark, t.carpark_property_id || t.property_id], [t.carpark2, t.carpark2_property_id || t.property_id]].forEach(([lotRaw, cpPropId])=>{
@@ -5512,24 +5543,27 @@ async function _ensureFirstMonthProRateExpensesForImpl(propId, y, m){
         if(!dualLots.has(lot) && _lotHasOtherCarparkMoveOut(propId, lot, y, m, t.id)) dualLots.add(lot);
       });
     });
-    // Lots this function actually has a move-in event for this month.
-    const triggerLots = new Set();
+    // Keys (t.property_id_LOT) this function actually has a move-in event
+    // for this month.
+    const triggerKeys = new Set();
     crossCpTenants.forEach(t=>{
-      if(t.carpark  && _crossCpTriggersThisMonth(t,1)) triggerLots.add(normCarpark(t.carpark));
-      if(t.carpark2 && _crossCpTriggersThisMonth(t,2)) triggerLots.add(normCarpark(t.carpark2));
+      if(t.carpark  && _crossCpTriggersThisMonth(t,1)) triggerKeys.add(t.property_id+'_'+normCarpark(t.carpark));
+      if(t.carpark2 && _crossCpTriggersThisMonth(t,2)) triggerKeys.add(t.property_id+'_'+normCarpark(t.carpark2));
     });
-    // SELF-HEAL: same dedup as the room payments above, grouped by lot —
-    // skipped for a dual lot (legitimately two different tenants' shares)
-    // AND for any lot with no move-in event this month (an ongoing cross-
-    // property carpark renter simply paying in installments, same scope
-    // guard as the room-payment dedup above — see its comment for why).
+    // SELF-HEAL: same dedup as the room payments above, grouped by
+    // (home property, lot) — skipped for a dual lot (legitimately two
+    // different tenants' shares) AND for any key with no move-in event this
+    // month (an ongoing cross-property carpark renter simply paying in
+    // installments, same scope guard as the room-payment dedup above — see
+    // its comment for why).
     const cpDupIds = [];
     const cpByLot = new Map();
-    cpByLotRaw.forEach((rows, lot)=>{
-      if(dualLots.has(lot) || !triggerLots.has(lot)){ cpByLot.set(lot, rows); return; }
+    cpByLotRaw.forEach((rows, key)=>{
+      const lot = key.slice(key.indexOf('_')+1);
+      if(dualLots.has(lot) || !triggerKeys.has(key)){ cpByLot.set(key, rows); return; }
       const keep = rows.length>1 ? (rows.find(r=>r.payment_kind) || rows[0]) : rows[0];
       rows.forEach(r=>{ if(r.id!==keep.id) cpDupIds.push(r.id); });
-      cpByLot.set(lot, [keep]);
+      cpByLot.set(key, [keep]);
     });
     if(cpDupIds.length){
       const {error: cpDelErr} = await sb.from('rental_payments').delete().in('id', cpDupIds);
@@ -5666,21 +5700,22 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
   }
 
   // Cross-property carpark move-out: a tenant whose ROOM is on a different
-  // property than their CARPARK needs their carpark's final pro-rated
-  // share posted here, under the carpark's OWN property — the move-IN side
+  // property than their CARPARK needs their carpark's final pro-rated share
+  // posted here, under the TENANT'S OWN unit (t.property_id) — every one of
+  // a tenant's carparks is entered at their own ledger regardless of which
+  // property actually hosts it (see tenantLedgerContract) — the move-IN side
   // of this already exists above in ensureFirstMonthProRateExpensesFor's
-  // _insertCrossCarpark/crossCpTenants, but there was never an equivalent
-  // for move-out, so a departing cross-property carpark tenant's share was
-  // never auto-reconciled: whatever stray/full-rate row happened to be
-  // sitting there (often carrying the NEXT tenant's rate, not even the
-  // departing one's) was left untouched forever instead of being corrected
-  // down to the real pro-rated amount.
+  // _insertCrossCarpark/crossCpTenants. cpByLot is keyed 't.property_id_LOT',
+  // not just LOT, since two cross tenants here can easily have two
+  // different home properties.
   const _insertCrossCarparkOut = async (cpByLot, t, lot, cpFull, isDual) => {
     const share = _carparkProRateShare(t, cpFull, true, y, m);
     if(!share || share.share<=0) return; // full month occupied — nothing to pro-rate
+    if(isReportLocked(t.property_id, y, m)) return;
     const monStr = MONTHS[m-1];
     const remark = `🚪 Move-out pro-rate 1–${share.days} ${monStr}: RM ${cpFull}/${share.dim}×${share.days} = RM ${share.share}`;
-    const existing = _pickExistingForEvent(cpByLot.get(lot), share.share, 'last_month_prorate', isDual);
+    const key = t.property_id+'_'+lot;
+    const existing = _pickExistingForEvent(cpByLot.get(key), share.share, 'last_month_prorate', isDual);
     if(existing){
       // Reconcile an untagged leftover/stray row the same way the room
       // rows and the move-in carpark rows already do — only ever touch a
@@ -5695,7 +5730,7 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
       return;
     }
     const {error} = await sb.from('rental_payments').insert({
-      property_id: propId, year: y, month: m,
+      property_id: t.property_id, year: y, month: m,
       item_type: 'carpark', room_code: lot,
       amount: share.share, paid_on: t.move_out_date || t.agreement_end, remark,
       payment_kind: 'last_month_prorate',
@@ -5705,7 +5740,7 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
     });
     if(!error){
       inserted++;
-      cpByLot.set(lot, [...(cpByLot.get(lot)||[]), {room_code:lot, amount:share.share, payment_kind:'last_month_prorate'}]);
+      cpByLot.set(key, [...(cpByLot.get(key)||[]), {room_code:lot, amount:share.share, payment_kind:'last_month_prorate'}]);
     }
   };
   const crossCpTenantsOut = (state.tenants||[]).filter(t=>{
@@ -5717,13 +5752,14 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
     return lp && lp.moveOutYear===y && lp.moveOutMonth===m;
   });
   if(crossCpTenantsOut.length){
-    const { data: cpPays } = await sb.from('rental_payments').select('id,room_code,amount,payment_kind,prorate_unconfirmed')
-      .eq('property_id',propId).eq('year',y).eq('month',m).eq('item_type','carpark');
+    const homePropIds = [...new Set(crossCpTenantsOut.map(t=>t.property_id))];
+    const { data: cpPays } = await sb.from('rental_payments').select('id,property_id,room_code,amount,payment_kind,prorate_unconfirmed')
+      .in('property_id', homePropIds).eq('year',y).eq('month',m).eq('item_type','carpark');
     const cpByLotRaw = new Map();
     (cpPays||[]).forEach(p=>{
-      const lot = normCarpark(p.room_code);
-      if(!cpByLotRaw.has(lot)) cpByLotRaw.set(lot, []);
-      cpByLotRaw.get(lot).push(p);
+      const key = p.property_id+'_'+normCarpark(p.room_code);
+      if(!cpByLotRaw.has(key)) cpByLotRaw.set(key, []);
+      cpByLotRaw.get(key).push(p);
     });
     // DUAL LOTS: a carpark lot where a DIFFERENT tenant's carpark is moving
     // IN this same month — see _lotHasOtherCarparkMoveIn above. This is
@@ -5731,6 +5767,8 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
     // already-tagged row would get mistaken for a "duplicate" of this
     // stray/untagged row and the stray row deleted outright, instead of
     // being reconciled into the departing tenant's own pro-rated share.
+    // Keyed by the physical lot's host property (propId), which is what
+    // determines whether two tenants are really sharing the same lot.
     const dualLots = new Set();
     crossCpTenantsOut.forEach(t=>{
       [[t.carpark, t.carpark_property_id || t.property_id], [t.carpark2, t.carpark2_property_id || t.property_id]].forEach(([lotRaw, cpPropId])=>{
@@ -5739,29 +5777,32 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
         if(!dualLots.has(lot) && _lotHasOtherCarparkMoveIn(propId, lot, y, m, t.id)) dualLots.add(lot);
       });
     });
-    // Lots this function actually has a move-out event for this month.
-    const triggerLots = new Set();
+    // Keys (t.property_id_LOT) this function actually has a move-out event
+    // for this month.
+    const triggerKeys = new Set();
     crossCpTenantsOut.forEach(t=>{
       [[t.carpark, t.carpark_property_id || t.property_id], [t.carpark2, t.carpark2_property_id || t.property_id]].forEach(([lotRaw, cpPropId])=>{
         if(!lotRaw || cpPropId!==propId) return;
-        triggerLots.add(normCarpark(lotRaw));
+        triggerKeys.add(t.property_id+'_'+normCarpark(lotRaw));
       });
     });
-    // SELF-HEAL: same dedup as the room payments above, grouped by lot —
-    // also what reconciles today's existing stray/wrong carpark rows, not
-    // just prevents new ones. Skipped for a dual lot (see above) AND for any
-    // lot with no move-out event this month (same scope guard as the
-    // room-payment dedup — an ongoing cross-property carpark renter simply
-    // paying in installments must never have a row silently collapsed away).
+    // SELF-HEAL: same dedup as the room payments above, grouped by
+    // (home property, lot) — also what reconciles today's existing stray/
+    // wrong carpark rows, not just prevents new ones. Skipped for a dual lot
+    // (see above) AND for any key with no move-out event this month (same
+    // scope guard as the room-payment dedup — an ongoing cross-property
+    // carpark renter simply paying in installments must never have a row
+    // silently collapsed away).
     const cpDupIds = [];
     const cpByLot = new Map();
-    cpByLotRaw.forEach((rowsArr, lot)=>{
-      if(dualLots.has(lot) || !triggerLots.has(lot)){ cpByLot.set(lot, rowsArr); return; }
+    cpByLotRaw.forEach((rowsArr, key)=>{
+      const lot = key.slice(key.indexOf('_')+1);
+      if(dualLots.has(lot) || !triggerKeys.has(key)){ cpByLot.set(key, rowsArr); return; }
       const keep = rowsArr.length>1
         ? (rowsArr.find(r=>r.payment_kind && !r.prorate_unconfirmed) || rowsArr.find(r=>r.payment_kind) || rowsArr[0])
         : rowsArr[0];
       rowsArr.forEach(r=>{ if(r.id!==keep.id) cpDupIds.push(r.id); });
-      cpByLot.set(lot, [keep]);
+      cpByLot.set(key, [keep]);
     });
     if(cpDupIds.length){
       const {error: cpDelErr} = await sb.from('rental_payments').delete().in('id', cpDupIds);
@@ -6187,7 +6228,11 @@ function renderTab(t){
   // Back-compat for legacy dispatch keys
   if(t==='rental'){ renderPayments(); renderCollection(); }
   if(t==='collection') renderCollection();
-  if(t==='payments')   renderPayments();
+  // Also refreshes Collection Status — it reads the same state.payments and
+  // can now be edited inline from its own expand panel (see
+  // renderRentStatus), so a save made there must keep both in sync even
+  // when the Ledger sub-tab isn't the one currently visible.
+  if(t==='payments'){ renderPayments(); renderCollection(); }
   if(t==='aircon') renderAircon();
   if(t==='expenses'){
     // Materialize auto-cleaning rows for properties with a cleaning schedule
@@ -6223,6 +6268,19 @@ function parseCarparkLots(raw){
 // Canonical carpark code for comparison — strip whitespace, uppercase. Use
 // EVERYWHERE we compare a tenant's carpark to a property's lot.
 function normCarpark(s){ return String(s||'').trim().toUpperCase(); }
+// Which property's unit a carpark lot code physically belongs to (a tenant's
+// carpark can be hosted at a different unit than their own room — see the
+// cross-property carpark handling elsewhere in this file).
+function _carparkLotOwnerUnit(lotRaw){
+  const lot = normCarpark(lotRaw);
+  if(!lot) return '';
+  const owner = (state.properties||[]).find(p=>parseCarparkLots(p.carpark_lots).includes(lot));
+  return owner ? owner.unit : '';
+}
+function _cpLotWithOwnerHtml(lotRaw){
+  const owner = _carparkLotOwnerUnit(lotRaw);
+  return `<div>${esc(lotRaw)}${owner ? `<div style="font-size:10px;color:#94A3B8">(${esc(owner)})</div>` : ''}</div>`;
+}
 
 // Compute room/carpark occupancy stats for a given list of properties.
 // Occupied room = active tenant whose room_code matches a configured room.
@@ -9567,17 +9625,25 @@ function computeFirstMonthProRate(tenant, y, m){
   const cpProp  = tenant.carpark_property_id || tenant.property_id;
   const sameCp  = !!tenant.carpark && cpFull>0 && cpProp===tenant.property_id;
   const cp      = sameCp ? Math.ceil(cpFull * ratio) : 0;
+  // Regardless of which property hosts it — every carpark's cash is entered
+  // under the tenant's OWN ledger (see tenantLedgerContract), so the TOTAL
+  // the tenant actually needs to pay this month must include it even when
+  // sameCp is false (cross-property). cp/carparkShare stay same-property-
+  // only — _proRateInsertRows relies on that to avoid double-inserting a
+  // row the cross-property path (_insertCrossCarpark) already owns.
+  const cpAny   = (!!tenant.carpark && cpFull>0) ? Math.ceil(cpFull * ratio) : 0;
   const cp2Full = Number(tenant.carpark2_rental||0);
   const cp2Prop = tenant.carpark2_property_id || tenant.property_id;
   const sameCp2 = !!tenant.carpark2 && cp2Full>0 && cp2Prop===tenant.property_id;
   const cp2     = sameCp2 ? Math.ceil(cp2Full * ratio) : 0;
-  const total   = room + cp + cp2;
+  const cp2Any  = (!!tenant.carpark2 && cp2Full>0) ? Math.ceil(cp2Full * ratio) : 0;
+  const total   = room + cpAny + cp2Any;
   return {
     moveInYear: sy, moveInMonth: sm, startDay: sd, daysInMonth: dim,
     daysOccupied: days, ratio,
     roomFull: Number(tenant.room_rental||0),
-    carparkFull: cpFull, sameCarpark: sameCp, roomShare: room, carparkShare: cp,
-    carpark2Full: cp2Full, sameCarpark2: sameCp2, carpark2Share: cp2,
+    carparkFull: cpFull, sameCarpark: sameCp, roomShare: room, carparkShare: cp, carparkShareAny: cpAny,
+    carpark2Full: cp2Full, sameCarpark2: sameCp2, carpark2Share: cp2, carpark2ShareAny: cp2Any,
     total,
   };
 }
@@ -9601,17 +9667,25 @@ function computeLastMonthProRate(tenant){
   const cpProp  = tenant.carpark_property_id || tenant.property_id;
   const sameCp  = !!tenant.carpark && cpFull>0 && cpProp===tenant.property_id;
   const cp      = sameCp ? Math.ceil(cpFull * ratio) : 0;
+  // See computeFirstMonthProRate's matching comment — total must include a
+  // CROSS-property carpark's share too, since that cash is entered under
+  // this same tenant's own ledger and arrives combined with the room's cash
+  // in one receipt. cp/carparkShare stay same-property-only for
+  // _proRateInsertRows, which must not double-insert a row the cross-
+  // property path (_insertCrossCarparkOut) already owns.
+  const cpAny   = (!!tenant.carpark && cpFull>0) ? Math.ceil(cpFull * ratio) : 0;
   const cp2Full = Number(tenant.carpark2_rental||0);
   const cp2Prop = tenant.carpark2_property_id || tenant.property_id;
   const sameCp2 = !!tenant.carpark2 && cp2Full>0 && cp2Prop===tenant.property_id;
   const cp2     = sameCp2 ? Math.ceil(cp2Full * ratio) : 0;
-  const total   = room + cp + cp2;
+  const cp2Any  = (!!tenant.carpark2 && cp2Full>0) ? Math.ceil(cp2Full * ratio) : 0;
+  const total   = room + cpAny + cp2Any;
   return {
     moveOutYear: ey, moveOutMonth: em, moveOutDay: ed, daysInMonth: dim,
     daysOccupied: days, ratio,
     roomFull: Number(tenant.room_rental||0),
-    carparkFull: cpFull, sameCarpark: sameCp, roomShare: room, carparkShare: cp,
-    carpark2Full: cp2Full, sameCarpark2: sameCp2, carpark2Share: cp2,
+    carparkFull: cpFull, sameCarpark: sameCp, roomShare: room, carparkShare: cp, carparkShareAny: cpAny,
+    carpark2Full: cp2Full, sameCarpark2: sameCp2, carpark2Share: cp2, carpark2ShareAny: cp2Any,
     total,
   };
 }
@@ -12893,6 +12967,11 @@ function renderPayments(){
   // ----------------------------------------------------------------------
   let list = pid ? state.payments.filter(p=>p.property_id===pid)
     : state.payments.filter(r=>{ const p=state.properties.find(x=>x.id===r.property_id); return _propPassesGlobalFilter(p); });
+  // This view now only shows the leftover rows Overview can't — anything
+  // that already matches a currently active tenant is on the Overview table
+  // instead, so filter those out here (see _matchedPaymentIds).
+  const matchedIds = _matchedPaymentIds(pid);
+  list = list.filter(r=>!matchedIds.has(r.id));
   if(sourceFilter) list = list.filter(r=>_paymentSourceOf(r)===sourceFilter);
   // Show all payment types including standalone carpark entries
   // (cross-property carpark renters need to appear here so they can be viewed and deleted)
@@ -13041,7 +13120,7 @@ function renderPayments(){
     </colgroup>
     <thead><tr>
       <th>#</th><th>Condo</th><th>Unit</th><th>Room</th><th class="num">Amount Received</th><th>Paid On</th><th>Remark</th><th></th>
-    </tr></thead><tbody>${rows || '<tr><td colspan="8" class="text-center text-slate-400 py-6">No room payments yet — add one below.</td></tr>'}
+    </tr></thead><tbody>${rows || '<tr><td colspan="8" class="text-center text-slate-400 py-6">✓ No unmatched payments — every payment this month matches an active tenant.</td></tr>'}
     ${rows?`<tr><td colspan="4" class="text-right font-bold">TOTAL</td><td class="num font-extrabold">${fmt(tot)}</td><td colspan="3"></td></tr>`:''}
     ${addRow}
     </tbody>`;
@@ -13068,11 +13147,37 @@ function renderPayments(){
 // Same filter (selected property, or the global sidebar filter) and sort
 // order as renderPayments() itself, so an export always matches exactly
 // what's currently shown on screen in the Payments Ledger.
-function _paymentLedgerExportRows(){
-  const pid = $('#paySelProp')?.value || '';
-  const sourceFilter = $('#paySourceFilter')?.value || '';
+// IDs of payment rows that already match a currently active tenant and so
+// already show up inline on the Rent Collection Status Overview — used to
+// narrow "Unmatched Payments" down to just what Overview can't show (a
+// payment whose room/carpark code doesn't belong to anyone active this
+// month: an old tenant, a typo'd code, a data-entry mistake).
+function _matchedPaymentIds(pid){
+  // Same match rule as _colLedgerRowsFor, but deliberately NOT going through
+  // that function — it also applies Overview's own #colSourceFilter, which
+  // would wrongly make a real match (e.g. a manual-entry row while Overview
+  // is filtered to "Upload receipt") look unmatched here.
+  const ids = new Set();
+  computeRentStatus(pid || undefined).forEach(r=>{
+    const t = r.tenant;
+    const code = (t.room_code||'').trim().toUpperCase();
+    const cp1 = t.carpark  ? normCarpark(t.carpark)  : null;
+    const cp2 = t.carpark2 ? normCarpark(t.carpark2) : null;
+    state.payments.forEach(p=>{
+      if(p.property_id!==t.property_id || p.year!==state.year || p.month!==state.month) return;
+      const isMatch = (['room','penalty'].includes(p.item_type) && String(p.room_code||'').trim().toUpperCase()===code)
+        || (p.item_type==='carpark' && ((cp1 && normCarpark(p.room_code)===cp1) || (cp2 && normCarpark(p.room_code)===cp2)));
+      if(isMatch) ids.add(p.id);
+    });
+  });
+  return ids;
+}
+function _paymentLedgerExportRows(pidOverride, sourceOverride, unmatchedOnly){
+  const pid = pidOverride!==undefined ? pidOverride : ($('#paySelProp')?.value || '');
+  const sourceFilter = sourceOverride!==undefined ? sourceOverride : ($('#paySourceFilter')?.value || '');
   let list = pid ? state.payments.filter(p=>p.property_id===pid)
     : state.payments.filter(r=>{ const p=state.properties.find(x=>x.id===r.property_id); return _propPassesGlobalFilter(p); });
+  if(unmatchedOnly){ const matchedIds = _matchedPaymentIds(pid); list = list.filter(r=>!matchedIds.has(r.id)); }
   if(sourceFilter) list = list.filter(r=>_paymentSourceOf(r)===sourceFilter);
   return [...list].sort((a,b)=>{
     const pa = state.properties.find(x=>x.id===a.property_id);
@@ -13093,8 +13198,8 @@ function _tenantForPaymentRow(r){
   );
 }
 
-function exportPaymentsXlsx(){
-  const list = _paymentLedgerExportRows();
+function exportPaymentsXlsx(pidOverride, sourceOverride, unmatchedOnly){
+  const list = _paymentLedgerExportRows(pidOverride, sourceOverride, unmatchedOnly);
   if(!list.length){ toast('No payment rows to export','warn'); return; }
   const monthLabel = MONTHS[state.month-1]+' '+state.year;
   const total = list.reduce((s,x)=>s+Number(x.amount||0),0);
@@ -13130,8 +13235,8 @@ async function loadPdfAutoTable(){
   await loadScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js');
 }
 
-async function exportPaymentsPdf(){
-  const list = _paymentLedgerExportRows();
+async function exportPaymentsPdf(pidOverride, sourceOverride, unmatchedOnly){
+  const list = _paymentLedgerExportRows(pidOverride, sourceOverride, unmatchedOnly);
   if(!list.length){ toast('No payment rows to export','warn'); return; }
   try{
     await loadPdfAutoTable();
@@ -13384,9 +13489,12 @@ async function commitInlinePayment(tr){
     // _detectRoomPaymentKind's comment for why this can't just be folded
     // into the room row above.
     if(moveOutLp){
+      // Covers a CROSS-property carpark too (carparkShareAny), not just a
+      // same-property one — its placeholder now lives at this same pid
+      // (the tenant's own ledger), exactly like the room row above.
       const cpSlots = [
-        moveOutLp.sameCarpark  && moveOutLp.carparkShare>0  ? {lot: normCarpark(tenant.carpark),  share: moveOutLp.carparkShare}  : null,
-        moveOutLp.sameCarpark2 && moveOutLp.carpark2Share>0 ? {lot: normCarpark(tenant.carpark2), share: moveOutLp.carpark2Share} : null,
+        moveOutLp.carparkShareAny>0  ? {lot: normCarpark(tenant.carpark),  share: moveOutLp.carparkShareAny}  : null,
+        moveOutLp.carpark2ShareAny>0 ? {lot: normCarpark(tenant.carpark2), share: moveOutLp.carpark2ShareAny} : null,
       ].filter(Boolean);
       for(const cp of cpSlots){
         const cpRemark = `🚪 Move-out pro-rate: RM ${cp.share} for ${moveOutLp.daysOccupied}/${moveOutLp.daysInMonth} days · Confirmed by ${who}`;
@@ -13572,7 +13680,7 @@ function _tenantMonthRentStatus(t, y, m){
 
 function computeRentStatus(pid){
   const y=state.year, m=state.month;
-  const first=new Date(y, m-1, 1), last=new Date(y, m, 0);
+  const last=new Date(y, m, 0);
   let tenants = state.tenants.filter(t=>t.active!==false);
   if(pid) tenants = tenants.filter(t=>t.property_id===pid);
   // Apply global sidebar filter when showing all properties
@@ -13580,15 +13688,170 @@ function computeRentStatus(pid){
     const p = state.properties.find(x=>x.id===t.property_id);
     return _propPassesGlobalFilter(p);
   });
-  // only tenants whose agreement overlaps this month
+  // Exclude only a tenant who hasn't moved in yet this month (agreement
+  // starts after month-end) — NOT one whose listed agreement_end has simply
+  // lapsed. The Tenants tab's own Active/Moved Out split is the authoritative
+  // "has this person left" signal (the active!==false filter above); a
+  // tenant nobody has marked moved out should keep showing here every month
+  // so a stale/un-renewed contract date doesn't silently hide them (and any
+  // rent they're still paying) from the collection view.
   tenants = tenants.filter(t=>{
     const s = t.agreement_start ? new Date(t.agreement_start) : null;
-    const e = t.agreement_end   ? new Date(t.agreement_end)   : null;
     if(s && s>last) return false;
-    if(e && e<first) return false;
     return true;
   });
   return tenants.map(t=>_tenantMonthRentStatus(t, y, m));
+}
+
+// Which tenants currently have their "+ Add payment" form open on Rent
+// Collection Status — in-memory only (not persisted), same lifetime as any
+// other UI-only state in this app. The ledger entries themselves are always
+// shown; this only controls the opt-in quick-add form per tenant.
+const _colAddOpenIds = new Set();
+function toggleColAddRow(tenantId){
+  if(_colAddOpenIds.has(tenantId)) _colAddOpenIds.delete(tenantId);
+  else _colAddOpenIds.add(tenantId);
+  renderCollection();
+}
+// Shared column widths for every tenant's inline ledger table AND its
+// quick-add form, so the Date/Amount/Description header labels (in the main
+// table's thead) line up with the actual data in every row.
+// Description column capped at 43% of the Ledger column's own width (down
+// from an unconstrained "takes all remaining space" originally).
+const LEDGER_COLGROUP = '<colgroup><col style="width:78px"><col style="width:71px"><col style="width:43%"><col style="width:104px"></colgroup>';
+function setColFilter(status){
+  state.rentStatusFilter = status;
+  renderCollection();
+}
+function clearColFilters(){
+  state.rentStatusFilter = 'all';
+  const sel = $('#colSourceFilter');
+  if(sel) sel.value = '';
+  renderCollection();
+}
+function toggleContractCols(){
+  state.colCollapseContract = !state.colCollapseContract;
+  renderCollection();
+}
+function toggleLedgerCol(){
+  state.colCollapseLedger = !state.colCollapseLedger;
+  renderCollection();
+}
+// Payments Ledger nested as a second inner view of Rent Collection Status
+// (rather than its own top-level sub-tab) — kept in full (bulk prefill, the
+// unrestricted Add Row modal, visibility of unmatched payments) since the
+// Overview can't do any of that; just tucked one level down for less clutter.
+function setColInnerView(view){
+  document.querySelectorAll('#colInnerTabs .subtab-btn').forEach(x=>x.classList.toggle('active', x.dataset.colview===view));
+  document.querySelectorAll('[data-pane="income"] [data-subpane="collection"] div[data-colview]').forEach(d=>{
+    d.classList.toggle('hidden-force', d.dataset.colview!==view);
+  });
+}
+function toggleColExportMenu(e){
+  e.stopPropagation();
+  $('#colExportMenu')?.classList.toggle('hidden');
+}
+document.addEventListener('click', e=>{
+  const menu = $('#colExportMenu');
+  if(menu && !menu.classList.contains('hidden') && !menu.contains(e.target) && e.target.id!=='btnColExport'){
+    menu.classList.add('hidden');
+  }
+});
+// Export Ledger (Rent Collection Status) — reuses the Payments Ledger tab's
+// own export builders, scoped to whatever property/source this page itself
+// currently has selected (not the separate Ledger tab's own filters).
+function colExportXlsx(){
+  $('#colExportMenu')?.classList.add('hidden');
+  exportPaymentsXlsx($('#colSelProp')?.value || '', $('#colSourceFilter')?.value || '');
+}
+function colExportPdf(){
+  $('#colExportMenu')?.classList.add('hidden');
+  exportPaymentsPdf($('#colSelProp')?.value || '', $('#colSourceFilter')?.value || '');
+}
+// This tenant's own Payments Ledger rows for the selected month — same
+// matching rule _roomCarparkPaidSoFar uses (room/penalty rows by room code,
+// carpark rows by either carpark lot), all filed under t.property_id
+// regardless of which property actually hosts a cross-property carpark.
+function _colLedgerRowsFor(t){
+  const code = (t.room_code||'').trim().toUpperCase();
+  const cp1 = t.carpark  ? normCarpark(t.carpark)  : null;
+  const cp2 = t.carpark2 ? normCarpark(t.carpark2) : null;
+  const sourceFilter = $('#colSourceFilter')?.value || '';
+  return state.payments.filter(p=>
+    p.property_id===t.property_id && p.year===state.year && p.month===state.month &&
+    (!sourceFilter || _paymentSourceOf(p)===sourceFilter) &&
+    (
+      (['room','penalty'].includes(p.item_type) && String(p.room_code||'').trim().toUpperCase()===code) ||
+      (p.item_type==='carpark' && ((cp1 && normCarpark(p.room_code)===cp1) || (cp2 && normCarpark(p.room_code)===cp2)))
+    )
+  ).sort((a,b)=>(a.paid_on||'').localeCompare(b.paid_on||''));
+}
+function _colLedgerRowHtml(r){
+  const penaltyNote = r.item_type==='penalty'
+    ? (r.count_as_income ? ' · included' : ' · excluded')
+    : '';
+  const unconfirmedNote = r.prorate_unconfirmed ? ' · unconfirmed' : '';
+  const note = (penaltyNote || unconfirmedNote)
+    ? `<span style="color:var(--text-muted,#94A3B8)">${penaltyNote}${unconfirmedNote}</span>` : '';
+  const canEdit = _editAllowed('income','ledger');
+  return `<tr style="border-bottom:1px solid #F1F5F9">
+    <td class="text-xs" style="padding:5px 8px;color:#64748B">${fmtDate(r.paid_on)}</td>
+    <td class="num text-xs" style="padding:5px 8px">${fmt(r.amount)}</td>
+    <td class="text-xs" style="padding:5px 8px;color:#64748B">${esc(r.remark||'')}${note}</td>
+    <td class="text-right whitespace-nowrap" style="padding:5px 8px">
+      ${canEdit ? `
+        <button style="background:none;border:none;color:#64748B;font-size:11px;font-weight:600;cursor:pointer;text-decoration:underline" onclick="openPaymentModal('${r.id}')">Edit</button>
+        ${r.item_type==='penalty' ? `<button style="background:none;border:none;color:#64748B;font-size:11px;font-weight:600;cursor:pointer;text-decoration:underline;margin-left:8px" onclick="toggleExtraIncome('${r.id}')">${r.count_as_income?'Exclude':'Include'}</button>` : ''}
+        <button style="background:none;border:none;color:#B91C1C;font-size:11px;font-weight:600;cursor:pointer;text-decoration:underline;margin-left:8px" onclick="delPayment('${r.id}')">Del</button>
+      ` : ''}
+    </td>
+  </tr>`;
+}
+// Same quick-add row the Payments Ledger tab has, reusing the exact same
+// .pay-add-* classes and commitInlinePayment() so a payment added here is
+// indistinguishable from one added via the Ledger tab — just pre-filled
+// with this tenant's own property (hidden; this row never offers a unit
+// picker) and room code.
+function _colAddRowHtml(t){
+  if(!_editAllowed('income','ledger')) return '';
+  const dateDefault = `${state.year}-${String(state.month).padStart(2,'0')}-01`;
+  // Room/lot code field is hidden here (pre-filled to this tenant's own room)
+  // instead of shown as its own column — commitInlinePayment() still reads
+  // .pay-add-code same as on the Ledger tab, just not visibly editable here.
+  // To record against a carpark lot instead, use the Payments Ledger tab.
+  return `<tr class="pay-add-row col-add-row" data-tenant-id="${t.id}">
+    <td style="padding:5px 8px">
+      <input type="hidden" class="pay-add-prop" value="${t.property_id}">
+      <input type="hidden" class="pay-add-code" value="${esc(t.room_code||'')}">
+      <input type="date" class="pay-add-date input !text-xs !py-1 !px-2 !w-full" value="${dateDefault}">
+    </td>
+    <td class="num" style="padding:5px 8px"><input type="number" step="0.01" class="pay-add-amt input !text-xs !py-1 !px-2 !w-full !text-right" placeholder="0.00"></td>
+    <td style="padding:5px 8px"><input class="pay-add-rem input !text-xs !py-1 !px-2 !w-full" placeholder="Remark (optional)"></td>
+    <td class="text-right whitespace-nowrap" style="padding:5px 8px">
+      <button class="col-add-btn" style="background:none;border:1px solid #CBD5E1;color:#334155;font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;cursor:pointer">Add</button>
+    </td>
+  </tr>`;
+}
+// Button shown instead of the add-row by default — clicking it reveals
+// _colAddRowHtml's actual form for that tenant only (see _colAddOpenIds),
+// so the ledger list reads as data until you explicitly ask to key something
+// in, rather than always showing empty inputs under every entry.
+function _colAddButtonOrForm(t){
+  if(!_editAllowed('income','ledger')) return '';
+  if(_colAddOpenIds.has(t.id)){
+    return `<table style="width:100%;border-collapse:collapse">${LEDGER_COLGROUP}<tbody>${_colAddRowHtml(t)}</tbody></table>`;
+  }
+  return `<button style="margin-top:4px;background:none;border:1px dashed #CBD5E1;color:#334155;font-size:11px;font-weight:600;padding:3px 10px;border-radius:6px;cursor:pointer" onclick="toggleColAddRow('${t.id}')">+ Add payment</button>`;
+}
+// commitInlinePayment() itself is untouched (shared with the Ledger tab's
+// own inline add-row) — this just also refreshes Collection Status after,
+// since commitInlinePayment only re-renders the Ledger table directly, and
+// closes the add-row form back down since the entry now shows in the list.
+async function colCommitInlinePayment(tr){
+  const tid = tr.dataset.tenantId;
+  await commitInlinePayment(tr);
+  if(tid) _colAddOpenIds.delete(tid);
+  renderCollection();
 }
 
 // Collection tab renderer (owns the property select on that tab)
@@ -13609,6 +13872,11 @@ function renderRentStatus(pid){
   });
   const filter = state.rentStatusFilter || 'all';
   const rows = filter==='all' ? allRows : allRows.filter(r=>r.status===filter);
+  // When a source filter is active, only show tenants that actually have a
+  // matching ledger entry this month — otherwise you'd still see every
+  // tenant's row with an empty "No payments recorded yet" ledger cell.
+  const sourceFilter = $('#colSourceFilter')?.value || '';
+  const visibleRows = sourceFilter ? rows.filter(r=>_colLedgerRowsFor(r.tenant).length>0) : rows;
   const badge = s=>{
     if(s==='paid')      return '<span class="chip badge-ok">Paid</span>';
     if(s==='paid_more') return '<span class="chip" style="background:#DBEAFE;color:#1E40AF">✓ Paid &amp; More</span>';
@@ -13617,31 +13885,62 @@ function renderRentStatus(pid){
   };
   const counts = allRows.reduce((a,r)=>{a[r.status]=(a[r.status]||0)+1;return a;},{});
   const sumEl = $('#rentStatusSummary');
-  // Build WhatsApp blast button for unpaid/unmatch filter
-  const waRows = (filter==='unpaid'||filter==='unmatch') ? rows : allRows.filter(r=>r.status==='unpaid'||r.status==='unmatch');
-  const waIds  = JSON.stringify(waRows.map(r=>r.tenant.id));
-  const waBtn  = (waRows.length && _editAllowed('income','collection'))
-    ? `<button class="ml-3 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#DCFCE7] text-[#065F46] border border-[#86EFAC] hover:bg-[#BBF7D0]" onclick="openWaUnpaidBlast(${waIds.replace(/"/g,'&quot;')})">📱 WhatsApp ${waRows.length} Unpaid</button>`
-    : '';
+  // Each chip doubles as the status filter (click to filter, click again for All)
+  // — replaces the old separate filter-pill bar so there's one control, not two.
+  const sfChip = (key,label,count,activeBg,activeFg)=>{
+    const isActive = filter===key;
+    const bg = isActive ? activeBg : '#F1F5F9';
+    const fg = isActive ? activeFg : '#64748B';
+    const ring = isActive ? `box-shadow:inset 0 0 0 1.5px ${activeFg}` : '';
+    return `<button style="display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 16px;border-radius:10px;border:none;cursor:pointer;background:${bg};${ring}" onclick="setColFilter('${isActive?'all':key}')">
+      <span style="font-size:14px;font-weight:800;color:${fg}">${label}</span>
+      <span style="font-size:11px;color:${fg};opacity:.75">(${count})</span>
+    </button>`;
+  };
   if(sumEl) sumEl.innerHTML = allRows.length
     ? `<div class="flex items-center gap-2 flex-wrap justify-end">
-         <span class="chip badge-ok">✓ ${counts.paid||0} paid</span>
-         <span class="chip" style="background:#DBEAFE;color:#1E40AF">✓ ${counts.paid_more||0} paid & more</span>
-         <span class="chip badge-warn">⚠ ${counts.unmatch||0} unmatch</span>
-         <span class="chip badge-bad">✕ ${counts.unpaid||0} unpaid</span>
-         ${filter!=='all' ? `<span class="chip" style="background:#FFF0E6;color:#F4811F">Filter: ${filter}</span>` : ''}
-         ${waBtn}
+         ${sfChip('paid', '✓ Paid', counts.paid||0, '#DCFCE7','#065F46')}
+         ${sfChip('paid_more', '✓ Paid & More', counts.paid_more||0, '#DBEAFE','#1E40AF')}
+         ${sfChip('unmatch', '⚠ Unmatch', counts.unmatch||0, '#FEF3C7','#92400E')}
+         ${sfChip('unpaid', '✕ Unpaid', counts.unpaid||0, '#FEE2E2','#B91C1C')}
        </div>`
     : 'No active tenants for this month.';
+  // KPI dashboard row above the table
+  const kpiEl = $('#colKpiRow');
+  if(kpiEl){
+    const expTotal  = allRows.reduce((s,r)=>s+r.expected,0);
+    const paidTotal = allRows.reduce((s,r)=>s+r.paid,0);
+    const rate = expTotal>0 ? Math.round(paidTotal/expTotal*100) : 0;
+    const overdue = counts.unpaid||0;
+    const kpiCard = (label,val)=>`<div style="flex:1;min-width:130px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px 16px">
+      <div style="font-size:11px;color:#94A3B8;font-weight:600">${label}</div>
+      <div style="font-size:20px;font-weight:800;color:#1E293B;margin-top:2px">${val}</div>
+    </div>`;
+    kpiEl.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap">
+      ${kpiCard('Expected this month', fmt(expTotal))}
+      ${kpiCard('Collected so far', fmt(paidTotal))}
+      ${kpiCard('Collection rate', rate+'%')}
+      ${kpiCard('Overdue accounts', overdue)}
+    </div>`;
+  }
 
-  // totals
-  const totRoom = rows.reduce((s,r)=>s+r.expectedRoom,0);
-  const totCp   = rows.reduce((s,r)=>s+r.expectedCp,0);
-  const totExp  = rows.reduce((s,r)=>s+r.expected,0);
-  const totPaid = rows.reduce((s,r)=>s+r.paid,0);
+  // totals (reflect the visible/filtered set, not every tenant for the month)
+  const totRoom = visibleRows.reduce((s,r)=>s+r.expectedRoom,0);
+  const totCp   = visibleRows.reduce((s,r)=>s+r.expectedCp,0);
+  const totExp  = visibleRows.reduce((s,r)=>s+r.expected,0);
+  const totPaid = visibleRows.reduce((s,r)=>s+r.paid,0);
+
+  // Per-section expand/collapse (mirrors the left sidebar's own collapse
+  // affordance) — Room Rental/Carpark Lot/Carpark Rental/Move in collapse
+  // into one narrow anchor column; Ledger collapses to a narrow column too.
+  // Purely a display toggle (in-memory state, not persisted) — no change to
+  // what's computed or stored.
+  const cCollapsed = !!state.colCollapseContract;
+  const lCollapsed = !!state.colCollapseLedger;
+  const colCount = cCollapsed ? 9 : 12;
 
   let _rsLastPid = null, _rsGrp = -1;
-  const html = rows.map((r,i)=>{
+  const html = visibleRows.map((r,i)=>{
     const t=r.tenant;
     const isRsNewGrp = (r.prop?.id||'') !== _rsLastPid;
     if(isRsNewGrp){ _rsLastPid = r.prop?.id||''; _rsGrp++; }
@@ -13670,43 +13969,141 @@ function renderRentStatus(pid){
     if(lp && lp.moveOutYear===state.year && lp.moveOutMonth===state.month){
       proChips += `<div class="text-[10px] mt-0.5"><span class="chip" style="background:#FFE4E6;color:#9F1239">🚪 Last-month pro-rate RM ${lp.total} (${lp.daysOccupied}/${lp.daysInMonth}d)</span></div>`;
     }
-    return `<tr class="${grpCls}">
-      <td class="text-slate-400">${i+1}.</td>
-      <td class="font-semibold">${r.prop ? esc(r.prop.condo) : '—'}</td>
-      <td class="font-semibold whitespace-nowrap">${r.prop ? esc(r.prop.unit) : ''}</td>
-      <td class="text-center font-bold">${esc(t.room_code||'')}</td>
-      <td class="font-semibold"><button class="text-left hover:underline hover:text-[color:var(--brand)] transition-colors" onclick="openTenantView('${t.id}')" title="View tenant profile">${esc(t.name||'')}</button>${proChips}</td>
-      <td class="num">${fmt(r.expectedRoom)}</td>
-      <td>${[t.carpark,t.carpark2].filter(Boolean).map(c=>esc(c)).join(', ')||'—'}</td>
+    const ledgerRows = _colLedgerRowsFor(t);
+    const contractCellsHtml = cCollapsed
+      ? `<td style="border-left:2px solid #CBD5E1"></td>`
+      : `<td class="num" style="border-left:2px solid #CBD5E1">${fmt(r.expectedRoom)}</td>
+      <td>${[t.carpark,t.carpark2].filter(Boolean).map(c=>_cpLotWithOwnerHtml(c)).join('')||'—'}</td>
       <td class="num">${fmt(r.expectedCp)}</td>
-      <td>${t.agreement_start? fmtDate(t.agreement_start) : '—'}</td>
-      <td class="num">${fmt(r.expected)}</td>
-      <td class="num">${fmt(r.paid)}</td>
-      <td>${badge(r.status)}</td>
-      <td class="text-right whitespace-nowrap">
-        <button class="p-1.5 rounded bg-[#EEF7F8] text-[color:var(--brand)] text-xs font-semibold" onclick="openTenantView('${t.id}')" title="View tenant profile">${ICON.view}</button>
+      <td>${t.agreement_start? fmtDate(t.agreement_start) : '—'}</td>`;
+    const ledgerCellHtml = lCollapsed
+      ? `<td style="border-left:2px solid #CBD5E1"></td>`
+      : `<td class="text-left" style="vertical-align:top;padding-top:10px;padding-bottom:10px;border-left:2px solid #CBD5E1">
+        ${ledgerRows.length ? `<table style="width:100%;border-collapse:collapse">${LEDGER_COLGROUP}<tbody>${ledgerRows.map(_colLedgerRowHtml).join('')}</tbody></table>` : `<div style="color:#94A3B8;font-size:12px;padding:4px 0 6px">No payments recorded yet.</div>`}
+        ${_colAddButtonOrForm(t)}
+      </td>`;
+    const mainRow = `<tr class="${grpCls} ${proChips ? 'col-row-mid' : 'col-row-end'}">
+      <td class="text-slate-400">${i+1}.</td>
+      <td class="font-extrabold" style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.prop ? esc(r.prop.condo) : ''}">${r.prop ? esc(r.prop.condo) : '—'}</td>
+      <td class="font-extrabold" style="font-size:14px">${r.prop ? esc(r.prop.unit) : ''}</td>
+      <td class="text-center font-extrabold" style="font-size:14px;padding-left:4px;padding-right:4px">
+        <button class="hover:underline hover:text-[color:var(--brand)] transition-colors" onclick="openTenantView('${t.id}')" title="${esc(t.name||'')} — view tenant profile">${esc(t.room_code||'')}</button>
+        <button class="p-1 rounded bg-[#EEF7F8] text-[color:var(--brand)]" style="margin-left:4px" onclick="openTenantView('${t.id}')" title="View tenant profile">${ICON.view}</button>
       </td>
+      ${contractCellsHtml}
+      <td class="num" style="border-left:2px solid #CBD5E1;background:#E8F8FA">${fmt(r.expected)}</td>
+      <td class="num" style="border-left:2px solid #94A3B8;background:#FFF0E6">${fmt(r.paid)}</td>
+      <td>${badge(r.status)}</td>
+      ${ledgerCellHtml}
     </tr>`;
+    // Pro-rate notice chips (1st/2nd-month, move-out) laid out on their own
+    // line under Condo/Unit/Room — the Room column alone was too narrow for
+    // this text, which was wrapping character-by-character.
+    const proChipsRow = !proChips ? '' : `<tr class="${grpCls} col-row-end">
+      <td></td>
+      <td colspan="3" style="padding-top:0">${proChips}</td>
+      <td colspan="${colCount-4}"></td>
+    </tr>`;
+    // Ledger entries + quick-add live inline in the main row's Ledger cell
+    // — reusing the Ledger tab's own row markup/actions
+    // (openPaymentModal/toggleExtraIncome/delPayment) and its own
+    // commitInlinePayment(), unchanged — collapsible per colCollapseLedger.
+    return mainRow + proChipsRow;
   }).join('');
-  const totalsRow = rows.length ? `<tr style="background:#E8F8FA">
-    <td colspan="5" class="text-right font-bold">TOTAL</td>
-    <td class="num font-extrabold">${fmt(totRoom)}</td>
+  const totalsContractHtml = cCollapsed ? `<td style="border-left:2px solid #CBD5E1"></td>` : `<td class="num font-extrabold">${fmt(totRoom)}</td>
     <td></td>
     <td class="num font-extrabold">${fmt(totCp)}</td>
-    <td></td>
-    <td class="num font-extrabold">${fmt(totExp)}</td>
-    <td class="num font-extrabold">${fmt(totPaid)}</td>
-    <td></td><td></td>
+    <td></td>`;
+  const totalsRow = visibleRows.length ? `<tr style="background:#E8F8FA">
+    <td colspan="4" class="text-right font-bold">TOTAL</td>
+    ${totalsContractHtml}
+    <td class="num font-extrabold" style="border-left:2px solid #CBD5E1;background:#E8F8FA">${fmt(totExp)}</td>
+    <td class="num font-extrabold" style="border-left:2px solid #94A3B8;background:#FFF0E6">${fmt(totPaid)}</td>
+    <td></td><td style="border-left:2px solid #CBD5E1"></td>
   </tr>`:'';
   const tbl = $('#rentStatusTable');
-  if(tbl) tbl.innerHTML = `<thead><tr>
-    <th>#</th><th>Condo</th><th>Unit</th><th>Room</th><th>Tenant</th>
-    <th class="num">Room Rental</th>
+  // Fixed layout + explicit column widths so expanding/collapsing a row's
+  // Ledger panel never reflows the other columns — before this, the browser
+  // recomputed every column's width from all visible content each render,
+  // which made the whole table visibly jump on every toggle.
+  if(tbl) tbl.style.tableLayout = 'fixed';
+  const contractColsHtml = cCollapsed
+    ? `<col style="width:36px">`
+    : `<col style="width:72px"><col style="width:85px"><col style="width:72px"><col style="width:85px">`;
+  // Ledger column gets a generous fixed width (rather than "whatever's left")
+  // so its Date/Amount/Description/Actions mini-table has real room — the
+  // table below is then given an explicit px width wider than its container
+  // so the Ledger details scroll into view horizontally instead of being
+  // squeezed to fit on one screen.
+  const LEDGER_W = lCollapsed ? 36 : 800;
+  const ledgerColHtml = `<col style="width:${LEDGER_W}px">`;
+  const OTHER_COLS_W = 28+112+133+74 + (cCollapsed?36:(72+85+72+85)) + 100+95+68;
+  if(tbl) tbl.style.width = lCollapsed ? '100%' : (OTHER_COLS_W+LEDGER_W)+'px';
+  const contractHeadHtml = cCollapsed
+    ? `<th class="text-center" style="border-left:2px solid #94A3B8;cursor:pointer;padding:0" onclick="toggleContractCols()" title="Show Room Rental / Carpark Lot / Carpark Rental / Move in columns">▶</th>`
+    : `<th class="num" style="border-left:2px solid #94A3B8"><button onclick="toggleContractCols()" title="Collapse Room Rental / Carpark Lot / Carpark Rental / Move in columns" style="cursor:pointer;background:none;border:none;padding:0 3px 0 0;color:inherit;font-size:10px;vertical-align:middle">◀</button>Room Rental</th>
     <th>Carpark Lot</th><th class="num">Carpark Rental</th>
-    <th>Move-in Date</th>
-    <th class="num">Contract RM</th><th class="num">Paid RM</th>
-    <th>Status</th><th></th>
-  </tr></thead><tbody>${html || `<tr><td colspan="13" class="text-center text-slate-400 py-8">${filter!=='all' ? `No tenants with status "${filter}" for this month.` : 'No active tenancies for this month. Add tenants in the Tenants tab.'}</td></tr>`}${totalsRow}</tbody>`;
+    <th>Move in</th>`;
+  const ledgerHeadHtml = lCollapsed
+    ? `<th class="text-center" style="padding:6px 0 8px;border-left:2px solid #94A3B8;cursor:pointer" onclick="toggleLedgerCol()" title="Show Ledger column">◀</th>`
+    : `<th style="padding:6px 0 8px;border-left:2px solid #94A3B8">
+      <div style="padding:0 8px 4px;display:flex;align-items:center;justify-content:space-between">Ledger<button onclick="toggleLedgerCol()" title="Collapse Ledger column" style="cursor:pointer;background:none;border:none;padding:0;color:inherit;font-size:10px">▶</button></div>
+      <table style="width:100%;border-collapse:collapse">${LEDGER_COLGROUP}<tr>
+        <th style="text-align:left;padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Date</th>
+        <th class="num" style="padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Amount</th>
+        <th style="text-align:left;padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Description</th>
+        <th></th>
+      </tr></table>
+    </th>`;
+  if(tbl) tbl.innerHTML = `<colgroup>
+    <col style="width:28px"><col style="width:112px"><col style="width:133px"><col style="width:74px">
+    ${contractColsHtml}
+    <col style="width:100px"><col style="width:95px"><col style="width:68px">${ledgerColHtml}
+  </colgroup><thead>
+    <tr>
+      <th colspan="${cCollapsed?6:9}" style="text-align:center;background:linear-gradient(135deg,#007B8A 0%,#00B4CC 100%);color:#fff;font-size:12px;padding:8px">Contract Details</th>
+      <th colspan="3" style="text-align:center;background:linear-gradient(135deg,#F4811F 0%,#FF9A45 100%);color:#fff;font-size:12px;padding:8px">Payments Received</th>
+    </tr>
+    <tr>
+    <th>#</th>
+    <th style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Condo</th>
+    <th>Unit</th>
+    <th style="padding-left:4px;padding-right:4px">Room</th>
+    ${contractHeadHtml}
+    <th class="num" style="border-left:2px solid #94A3B8;background:#E8F8FA">CONTRACT<br><span style="font-weight:400">(RM)</span></th><th class="num" style="border-left:2px solid #94A3B8;background:#FFF0E6">PAID<br><span style="font-weight:400">(RM)</span></th>
+    <th>Status</th>
+    ${ledgerHeadHtml}
+  </tr></thead><tbody>${html || `<tr><td colspan="${colCount}" class="text-center text-slate-400 py-8">${sourceFilter ? 'No ledger entries match this source filter for this month.' : filter!=='all' ? `No tenants with status "${filter}" for this month.` : 'No active tenancies for this month. Add tenants in the Tenants tab.'}</td></tr>`}${totalsRow}</tbody>`;
+  // Signal banner — tells the user a filter is narrowing what's on screen,
+  // since both the status chips and the source dropdown hide rows silently
+  // otherwise.
+  const _statusLabel = {paid:'✓ Paid', paid_more:'✓ Paid & More', unmatch:'⚠ Unmatch', unpaid:'✕ Unpaid'};
+  const _sourceLabel  = {manual:'✍️ Manual key in', upload:'📤 Upload receipt', auto:'🔄 Move-in/out auto-generated'};
+  const _activeFilters = [];
+  if(filter!=='all') _activeFilters.push(`Status: ${_statusLabel[filter]||filter}`);
+  if(sourceFilter) _activeFilters.push(`Source: ${_sourceLabel[sourceFilter]||sourceFilter}`);
+  const bannerEl = $('#colFilterBanner');
+  if(bannerEl) bannerEl.innerHTML = _activeFilters.length
+    ? `<div style="padding:10px 16px;background:#FFF8E6;border-top:2px dashed #F4811F;font-size:12px;font-weight:700;color:#B85C00">🔎 Filter applied — ${_activeFilters.join(' · ')} (showing ${visibleRows.length} of ${allRows.length} tenants). <a href="#" onclick="event.preventDefault();clearColFilters()" style="text-decoration:underline;margin-left:6px">Clear</a></div>`
+    : '';
+  // One-time delegation for the expand panel's own inline add row (button
+  // click + Enter key) — same pattern as #payTable's own binding.
+  if(tbl && !tbl._colInlineBound){
+    tbl.addEventListener('click', e=>{
+      const btn = e.target.closest('.col-add-btn');
+      if(!btn) return;
+      const tr = btn.closest('.col-add-row');
+      if(tr) colCommitInlinePayment(tr);
+    });
+    tbl.addEventListener('keydown', e=>{
+      if(e.key !== 'Enter') return;
+      const tr = e.target.closest('.col-add-row');
+      if(!tr) return;
+      e.preventDefault();
+      colCommitInlinePayment(tr);
+    });
+    tbl._colInlineBound = true;
+  }
 }
 
 // ----- AIRCON -----
@@ -15720,52 +16117,6 @@ function openSplitPenaltyModal(id){
   }, 50);
 }
 
-async function prefillPayments(){
-  const pid = $('#paySelProp').value;
-  if(!pid) return toast('Pick a property first','warn');
-  try { requireReportEditable(pid, state.year, state.month); }
-  catch(e){ return toast(e.message,'bad'); }
-  const p = state.properties.find(x=>x.id===pid);
-  const tenants = state.tenants.filter(t=>t.property_id===pid);
-  if(!tenants.length) return toast('No tenants on this property','warn');
-  const existing = state.payments.filter(x=>x.property_id===pid);
-  const rows = [];
-  // One consolidated room row per tenant: amount = room_rental + carpark_rental
-  // (only the carpark portion is added when the tenant's carpark belongs to
-  // THIS property — cross-property carparks are billed via the OTHER
-  // property's prefill so the money lands where it was actually received).
-  //
-  // Pro-rate aware: if this reporting month is the tenant's actual move-in
-  // or move-out month, prefill the PRO-RATED share (what they actually owe
-  // for the partial month) via the same _proRateInsertRows() every other
-  // pro-rate flow in the app uses — not the full month's rental. Prefilling
-  // a full-month figure here meant the ledger (and its Excel/PDF export)
-  // showed "tenant paid a full month" even when they'd only actually paid/
-  // owed a partial pro-rated amount, which never reconciled against the
-  // bank statement.
-  tenants.forEach(t=>{
-    if(!t.room_code) return;
-    if(existing.find(e=>e.item_type==='room' && (e.room_code||'').toUpperCase()===(t.room_code||'').toUpperCase())) return;
-    const fp = computeFirstMonthProRate(t, state.year, state.month);
-    if(fp){ rows.push(..._proRateInsertRows(t, fp, state.year, state.month, false)); return; }
-    const lp = computeLastMonthProRate(t);
-    if(lp && lp.moveOutYear===state.year && lp.moveOutMonth===state.month){
-      rows.push(..._proRateInsertRows(t, lp, state.year, state.month, true)); return;
-    }
-    let amt = Number(t.room_rental||0);
-    const cpProp = t.carpark_property_id || t.property_id;
-    if(t.carpark && t.carpark!=='NA' && Number(t.carpark_rental||0)>0 && cpProp===pid){
-      amt += Number(t.carpark_rental||0);
-    }
-    rows.push({property_id:pid, year:state.year, month:state.month, item_type:'room', room_code:t.room_code, amount:amt});
-  });
-  if(!rows.length) return toast('Nothing new to prefill');
-  const {error}=await sb.from('rental_payments').insert(rows);
-  if(error) return toast(error.message,'bad');
-  await loadPayments();
-  await syncDerivedExpenses();
-  renderTab('payments'); toast('Prefilled '+rows.length+' row(s)');
-}
 
 // -- Aircon modal --
 function openAirModal(id){
@@ -19447,10 +19798,13 @@ async function saveAllReceipts(){
                 payment_kind: 'last_month_prorate'
               });
             }
-            // Same-property carpark(s) — confirm their own placeholder too.
+            // Carpark(s) — confirm their own placeholder too, same-property
+            // or cross-property (carparkShareAny) — a cross-property
+            // carpark's placeholder now lives at this same r.property_id,
+            // exactly like the room row above.
             const cpSlots = [
-              lp.sameCarpark  && lp.carparkShare>0  ? {lot: normCarpark(tenant.carpark),  share: lp.carparkShare}  : null,
-              lp.sameCarpark2 && lp.carpark2Share>0 ? {lot: normCarpark(tenant.carpark2), share: lp.carpark2Share} : null,
+              lp.carparkShareAny>0  ? {lot: normCarpark(tenant.carpark),  share: lp.carparkShareAny}  : null,
+              lp.carpark2ShareAny>0 ? {lot: normCarpark(tenant.carpark2), share: lp.carpark2ShareAny} : null,
             ].filter(Boolean);
             for(const cp of cpSlots){
               const cpRemark = `Imported from ${r.filename} · 🚪 Move-out pro-rate: RM ${cp.share} for ${lp.daysOccupied}/${lp.daysInMonth} days.`;
@@ -19932,7 +20286,6 @@ function _applyEditPermissionUI(){
   set('btnWaBroadcast',      _editAllowed('tenants'));
   set('btnAddTenant',        _editAllowed('tenants'));
   set('btnLedgerUpload',     _editAllowed('income','ledger'));
-  set('btnLedgerPrefill',    _editAllowed('income','ledger'));
   set('btnLedgerAddRow',     _editAllowed('income','ledger'));
   set('btnCollectionUpload', _editAllowed('income','collection'));
   set('btnAirconAdd',        _editAllowed('income','aircon'));
@@ -21384,6 +21737,16 @@ function _initLiveSync(){
     renderTab(active);
   }
 
+  // One changed row used to reload all 5 month-scoped tables for every
+  // connected tab (a single rental_payments insert would also re-fetch
+  // expenses/aircon/extras/pending, multiplied by however many admin tabs
+  // were open) — this maps each scope to just its own loader so only the
+  // table that actually changed gets re-fetched.
+  const _monthLoaders = {
+    payments: loadPayments, expenses: loadExpenses, aircon: loadAircon,
+    extras: loadExtras, pending: loadPendingIsewa,
+  };
+
   function _schedule(scope){
     _pending.add(scope);
     clearTimeout(_timer);
@@ -21391,8 +21754,11 @@ function _initLiveSync(){
       const s = [..._pending]; _pending.clear();
       if(s.includes('properties')){ await loadProperties(); fillPropertySelectors(); }
       if(s.includes('tenants'))    await loadTenants();
-      if(s.some(x=>['payments','expenses','aircon','extras','pending'].includes(x)))
-        await refreshMonthData();
+      const changedMonthScopes = s.filter(x=>_monthLoaders[x]);
+      if(changedMonthScopes.length){
+        await Promise.all(changedMonthScopes.map(x=>_monthLoaders[x]()));
+        await _ensureMonthInit(); // idempotent per month — skips instantly if already done
+      }
       // Sign-off status (admin check / manager verify / lock) — light-weight:
       // reload + repaint the sign-off panel directly, no full tab re-render.
       if(s.includes('report_status')){
@@ -21428,9 +21794,17 @@ function _initLiveSync(){
     .on('postgres_changes',{event:'*',schema:'public',table:'report_annotations'},     ()=>_schedule('annotations'))
     .subscribe();
 
-  // Refresh silently when the user returns to this tab
+  // Refresh silently when the user returns to this tab — Realtime already
+  // keeps data current while the tab is open, so this is just a safety net
+  // for whatever happened while it was hidden. Throttled so quick alt-tabs
+  // (checking a notification, switching apps) don't each re-fetch everything.
+  let _lastVisRefresh = 0;
+  const VIS_REFRESH_COOLDOWN_MS = 60 * 1000;
   document.addEventListener('visibilitychange', ()=>{
     if(document.visibilityState === 'visible'){
+      const now = Date.now();
+      if(now - _lastVisRefresh < VIS_REFRESH_COOLDOWN_MS) return;
+      _lastVisRefresh = now;
       _schedule('properties');
       _schedule('tenants');
       _schedule('payments');
