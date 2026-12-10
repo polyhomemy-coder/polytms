@@ -13364,9 +13364,15 @@ async function _detectRoomPaymentKind(tenant, pid, amt, rem, excludeId){
   let kind = null, finalRem = rem, amtToRecord = amt, extraAmt = 0, moveOutLp = null;
   if(!tenant) return {kind, amtToRecord, finalRem, extraAmt, moveOutLp};
   // ----- 2nd-month advance-covered detection -----
-  // Left as a confirm prompt — unlike a plain overpayment, this is a genuine
-  // reinterpretation of what the cash means (pro-rate-sized cash standing in
-  // for a full month via an advance), not just "paid too much."
+  // Company SOP: before move-in, the tenant already pays one full month as
+  // advance rental, which the office treats as covering the 2nd month —
+  // so the 2nd month's own cash collected is deliberately the SAME
+  // pro-rated figure as the 1st month (it's "paying back" the advance, not
+  // that month's own rent). Whenever this pattern is detected, it must be
+  // applied automatically, with no confirm step — this used to prompt for
+  // a manual Advance-Covered/Plain-Payment choice, which was declined (or
+  // never seen) often enough that the real SOP, which has no such choice
+  // to begin with, silently didn't get applied.
   const pr = computeFirstMonthProRate(tenant);
   if(pr){
     const isSecondMonth =
@@ -13376,20 +13382,13 @@ async function _detectRoomPaymentKind(tenant, pid, amt, rem, excludeId){
     // same pro-rate figure a month later is very often off by a few RM
     // (rounding, a transfer fee deducted, OCR misreading the receipt),
     // and a real-world RM1-2 difference used to miss this match entirely,
-    // silently falling through to a plain payment instead of prompting
-    // for advance-covered — exactly the case this detection exists for.
+    // silently falling through to a plain payment instead of recognizing
+    // it as advance-covered — exactly the case this detection exists for.
     if(isSecondMonth && Math.abs(amt - pr.total) < 10){
       const fullMonAC = tenantRentForProperty(tenant, pid);
-      if(await confirmModal(
-        `RM ${fmt(amt)} matches ${tenant.name}'s 1st-month pro-rate (RM ${pr.total}).\n\n`+
-        `Treat as ADVANCE-COVERED — income report will show full RM ${fullMonAC} for ${MONTHS[state.month-1]} (advance from move-in covers this month).\n\n`+
-        `OK to record as advance-covered? Cancel = save as plain RM ${fmt(amt)} payment.`,
-        {confirmText:'Advance-Covered',cancelText:'Plain Payment',danger:false}
-      )){
-        kind = 'advance_covered_full';
-        const note = `🔄 Advance-covered: cash RM ${fmt(amt)} = 1st-month pro-rate. Full RM ${fullMonAC} income recognized.`;
-        finalRem = rem ? (rem+' · '+note) : note;
-      }
+      kind = 'advance_covered_full';
+      const note = `🔄 Advance-covered: cash RM ${fmt(amt)} = 1st-month pro-rate. Full RM ${fullMonAC} income recognized.`;
+      finalRem = rem ? (rem+' · '+note) : note;
     }
   }
   // ----- LAST-MONTH (move-out) pro-rate — paid more than the pro-rated
@@ -17007,6 +17006,24 @@ function buildReportLineMap(P, ctx, roomTenancies, year, month){
       if(cpPay){
         return;
       }
+      // Advance-covered 2nd month (see _detectRoomPaymentKind/saveAllReceipts):
+      // the tenant's actual cash this month is DELIBERATELY the 1st-month
+      // pro-rate figure, not the full room+carpark contract, so the
+      // raw-cash-equals-full-contract heuristic below can never match it.
+      // The ROOM PAYMENTS loop above already recognizes this tag and credits
+      // the tenant's OWN property's room line in full from it; this is the
+      // matching credit for whichever OTHER property hosts the carpark —
+      // without it, a cross-property carpark's share silently never shows
+      // up in its host property's report for an advance-covered month.
+      const acPay = (allPayments||[]).find(p=>
+        p.item_type==='room' && p.payment_kind==='advance_covered_full' &&
+        p.property_id===t.property_id &&
+        (p.room_code||'').toUpperCase()===(t.room_code||'').toUpperCase()
+      );
+      if(acPay){
+        ensureLine('carpark', c.lot).rental += c.full;
+        return;
+      }
       // Fallback: full-month combined payment on the room property — SUMMED
       // across every 'room'-type row the tenant has there this month, not
       // just one. The Payments Ledger only tracks cash against a tenant's
@@ -19731,12 +19748,13 @@ async function saveAllReceipts(){
   }
   // ----- BATCH advance-covered detection -----
   // Pre-scan the whole batch for 2nd-month advance-covered candidates (cash
-  // received matches the tenant's own 1st-month pro-rate amount) so a bulk
-  // upload asks ONCE for the whole batch instead of once per matching
-  // receipt. The amount-match is still just a coincidence-prone signal, not
-  // proof an advance was actually collected at move-in — a human still
-  // confirms it, just as a single batch decision instead of N near-identical
-  // dialogs in a row.
+  // received matches the tenant's own 1st-month pro-rate amount) — this is
+  // the company's actual SOP (the advance collected before move-in covers
+  // the 2nd month, which is why that month's own cash is deliberately the
+  // same pro-rated figure), so a match is applied automatically with no
+  // confirm step. Same detection/tolerance as _detectRoomPaymentKind, kept
+  // as a separate batch pass here only so every receipt in the upload gets
+  // the same treatment in one pass.
   const acCandidates = [];
   for(const r of ready){
     if(r.item_type==='carpark') continue;
@@ -19759,16 +19777,6 @@ async function saveAllReceipts(){
       acCandidates.push({r, tenant});
     }
   }
-  let acBatchDecision = false;
-  if(acCandidates.length){
-    const list = acCandidates.map(c=>`• ${c.tenant.name} — RM ${fmt(c.r.amount)}`).join('\n');
-    acBatchDecision = await confirmModal(
-      `${acCandidates.length} receipt(s) match a tenant's 1st-month pro-rate amount (likely advance-covered 2nd-month payments):\n\n${list}\n\n`+
-      `Treat ALL of these as ADVANCE-COVERED — the income report will show each tenant's full month rental, even though the cash received is their pro-rate amount.\n\n`+
-      `OK to apply to all? Cancel = save all as plain payments (you can still re-tag any of them individually afterward from the Edit Payment form).`,
-      {confirmText:`Advance-Covered (${acCandidates.length})`, cancelText:'Plain Payment (all)', danger:false}
-    );
-  }
   const acRowSet = new Set(acCandidates.map(c=>c.r));
 
   // Receipts are always filed under the currently-selected month/year so that
@@ -19788,8 +19796,8 @@ async function saveAllReceipts(){
         x.active!==false
       );
       if(tenant){
-        // 2nd-month advance-covered — decided once for the whole batch above.
-        if(acRowSet.has(r) && acBatchDecision){
+        // 2nd-month advance-covered — detected once for the whole batch above.
+        if(acRowSet.has(r)){
           const fullMonAC = (r.property_id===tenant.property_id) ? tenantLedgerContract(tenant) : tenantRentForProperty(tenant, r.property_id);
           kind = 'advance_covered_full';
           remark = `Imported from ${r.filename} · 🔄 Advance-covered: cash RM ${fmt(amt)} = 1st-month pro-rate. Full RM ${fullMonAC} income recognized.`;
