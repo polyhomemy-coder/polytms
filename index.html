@@ -335,6 +335,14 @@
      border, so the note doesn't look detached from its room. */
   #rentStatusTable > tbody > tr.col-row-mid > td{border-bottom:none}
   #rentStatusTable > tbody > tr.col-row-end > td{border-bottom:1.5px solid #CBD5E1}
+  /* Expand/collapse toggles on the Room Rental & Ledger column groups — a
+     visible pill so they read as clickable controls, not stray glyphs. */
+  .col-toggle-btn{
+    cursor:pointer;background:#fff;border:1px solid #94A3B8;border-radius:5px;
+    padding:1px 5px;color:#475569;font-size:10px;line-height:1.5;
+    vertical-align:middle;box-shadow:0 1px 1px rgba(15,23,42,.06);
+  }
+  .col-toggle-btn:hover{background:#F1F5F9;border-color:#64748B;color:#1E293B}
   /* Generic inline "add row" — amber tint, dashed top border, no bottom border so
      it visually clamps to the bottom of the table as an "input area". Shared by
      the Expenses, Aircon, and Extra Income tabs. */
@@ -14062,14 +14070,14 @@ function renderRentStatus(pid){
   const OTHER_COLS_W = 28+112+133+74 + (cCollapsed?36:(72+85+72+85)) + 100+95+68;
   if(tbl) tbl.style.width = lCollapsed ? '100%' : (OTHER_COLS_W+LEDGER_W)+'px';
   const contractHeadHtml = cCollapsed
-    ? `<th class="text-center" style="border-left:2px solid #94A3B8;cursor:pointer;padding:0" onclick="toggleContractCols()" title="Show Room Rental / Carpark Lot / Carpark Rental / Move in columns">▶</th>`
-    : `<th class="num" style="border-left:2px solid #94A3B8"><button onclick="toggleContractCols()" title="Collapse Room Rental / Carpark Lot / Carpark Rental / Move in columns" style="cursor:pointer;background:none;border:none;padding:0 3px 0 0;color:inherit;font-size:10px;vertical-align:middle">◀</button>Room Rental</th>
+    ? `<th class="text-center" style="border-left:2px solid #94A3B8;padding:4px 0"><button class="col-toggle-btn" onclick="toggleContractCols()" title="Show Room Rental / Carpark Lot / Carpark Rental / Move in columns">▶</button></th>`
+    : `<th class="num" style="border-left:2px solid #94A3B8"><button class="col-toggle-btn" onclick="toggleContractCols()" title="Collapse Room Rental / Carpark Lot / Carpark Rental / Move in columns" style="margin-right:4px">◀</button>Room Rental</th>
     <th>Carpark Lot</th><th class="num">Carpark Rental</th>
     <th>Move in</th>`;
   const ledgerHeadHtml = lCollapsed
-    ? `<th class="text-center" style="padding:6px 0 8px;border-left:2px solid #94A3B8;cursor:pointer" onclick="toggleLedgerCol()" title="Show Ledger column">◀</th>`
+    ? `<th class="text-center" style="padding:4px 0;border-left:2px solid #94A3B8"><button class="col-toggle-btn" onclick="toggleLedgerCol()" title="Show Ledger column">◀</button></th>`
     : `<th style="padding:6px 0 8px;border-left:2px solid #94A3B8">
-      <div style="padding:0 8px 4px;display:flex;align-items:center;justify-content:space-between">Ledger<button onclick="toggleLedgerCol()" title="Collapse Ledger column" style="cursor:pointer;background:none;border:none;padding:0;color:inherit;font-size:10px">▶</button></div>
+      <div style="padding:0 8px 4px;display:flex;align-items:center;justify-content:flex-start;gap:6px"><button class="col-toggle-btn" onclick="toggleLedgerCol()" title="Collapse Ledger column">▶</button>Ledger</div>
       <table style="width:100%;border-collapse:collapse">${LEDGER_COLGROUP}<tr>
         <th style="text-align:left;padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Date</th>
         <th class="num" style="padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Amount</th>
