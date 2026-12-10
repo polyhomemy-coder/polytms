@@ -13713,25 +13713,20 @@ function _tenantMonthRentStatus(t, y, m){
 
 function computeRentStatus(pid){
   const y=state.year, m=state.month;
-  const last=new Date(y, m, 0);
-  let tenants = state.tenants.filter(t=>t.active!==false);
+  // Date-aware, not just "currently active" (see tenancyForMonth) — a
+  // tenant who moved out mid-month is still the tenant of record for the
+  // days before that, so their rows (and payments) must keep showing up
+  // here for THIS month even after they're marked moved out. Using the
+  // live `active` flag alone made a moved-out tenant vanish from every
+  // month's Collection Status, including their own move-out month,
+  // stranding that month's already-reconciled payments in Unmatched
+  // Payments instead.
+  let tenants = tenancyForMonth(state.tenants, y, m);
   if(pid) tenants = tenants.filter(t=>t.property_id===pid);
   // Apply global sidebar filter when showing all properties
   if(!pid) tenants = tenants.filter(t=>{
     const p = state.properties.find(x=>x.id===t.property_id);
     return _propPassesGlobalFilter(p);
-  });
-  // Exclude only a tenant who hasn't moved in yet this month (agreement
-  // starts after month-end) — NOT one whose listed agreement_end has simply
-  // lapsed. The Tenants tab's own Active/Moved Out split is the authoritative
-  // "has this person left" signal (the active!==false filter above); a
-  // tenant nobody has marked moved out should keep showing here every month
-  // so a stale/un-renewed contract date doesn't silently hide them (and any
-  // rent they're still paying) from the collection view.
-  tenants = tenants.filter(t=>{
-    const s = t.agreement_start ? new Date(t.agreement_start) : null;
-    if(s && s>last) return false;
-    return true;
   });
   return tenants.map(t=>_tenantMonthRentStatus(t, y, m));
 }
