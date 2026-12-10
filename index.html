@@ -6200,13 +6200,13 @@ function fillPropertySelectors(){
 // ============================================================
 //  TAB RENDERERS
 // ============================================================
-function renderTab(t){
+function renderTab(t, isBackgroundSync){
   renderSidebarFilters();
   if(t==='dashboard'){
     // Reflect state.mgrSub on the sub-tab buttons every time we render
     document.querySelectorAll('#mgrSubTabs .subtab-btn').forEach(x=>
       x.classList.toggle('active', x.dataset.mgrsub===(state.mgrSub||'dashboard')));
-    renderDashboard();
+    renderDashboard(isBackgroundSync);
   }
   if(t==='admin') renderAdminDashboard();
   if(t==='properties') renderProperties();
@@ -6235,21 +6235,30 @@ function renderTab(t){
   if(t==='payments'){ renderPayments(); renderCollection(); }
   if(t==='aircon') renderAircon();
   if(t==='expenses'){
-    // Materialize auto-cleaning rows for properties with a cleaning schedule
-    // so the Expenses tab is the source of truth. Fire-and-forget: render now
-    // with whatever we have, then re-render once any inserts complete.
     renderExpenses();
-    ensureCleaningExpenses()
-      .then(inserted=>{
-        if(inserted){ renderExpenses(); toast('Auto-filled cleaning expense for this month'); }
-      })
-      .catch(e=> toast('Auto-cleaning failed: '+(e.message||e),'bad'));
-    // Carry forward unresolved losses from previous month (any property type)
-    ensureBalanceForward()
-      .then(inserted=>{
-        if(inserted){ renderExpenses(); toast('Carried forward last month\u2019s loss into Expenses'); }
-      })
-      .catch(e=> toast('Auto-balance-forward failed: '+(e.message||e),'bad'));
+    // ensureCleaningExpenses/ensureBalanceForward each re-check EVERY active
+    // property against fresh DB queries (ensureBalanceForward alone is ~7-11
+    // queries per "other unit" property \u2014 ~400+ queries across a full
+    // portfolio). Fine to redo when the user actually opens/returns to this
+    // tab, but skip it when this render is just a background live-sync
+    // refresh triggered by some unrelated change elsewhere \u2014 otherwise every
+    // admin sitting on Expenses re-triggers the full sweep on every change.
+    if(!isBackgroundSync){
+      // Materialize auto-cleaning rows for properties with a cleaning schedule
+      // so the Expenses tab is the source of truth. Fire-and-forget: render now
+      // with whatever we have, then re-render once any inserts complete.
+      ensureCleaningExpenses()
+        .then(inserted=>{
+          if(inserted){ renderExpenses(); toast('Auto-filled cleaning expense for this month'); }
+        })
+        .catch(e=> toast('Auto-cleaning failed: '+(e.message||e),'bad'));
+      // Carry forward unresolved losses from previous month (any property type)
+      ensureBalanceForward()
+        .then(inserted=>{
+          if(inserted){ renderExpenses(); toast('Carried forward last month\u2019s loss into Expenses'); }
+        })
+        .catch(e=> toast('Auto-balance-forward failed: '+(e.message||e),'bad'));
+    }
   }
   if(t==='extra') renderExtras();
   if(t==='report') buildReport();
@@ -6482,7 +6491,7 @@ function renderGlobalCharts(){
   }
 }
 
-function renderDashboard(){
+function renderDashboard(isBackgroundSync){
   const sub = state.mgrSub || 'dashboard';
   // Toggle which view the user sees
   const overviewView = $('#dashOverviewView');
@@ -6498,9 +6507,22 @@ function renderDashboard(){
   if(assignView)   assignView.classList.toggle('hidden-force',   sub!=='assign');
   if(exportView)   exportView.classList.toggle('hidden-force',   sub!=='export');
 
-  if(sub === 'ownunit') return renderOwnUnitDashboard();
+  // The R2R Yearly and Fee List matrices each recompute every property ×
+  // 12 months from fresh queries (hundreds-to-1000+ requests per render) —
+  // fine when the user actually opens/changes this view, but far too
+  // expensive to redo every time an unrelated background live-sync refresh
+  // fires while the user just happens to be sitting on this tab. Skip the
+  // recompute for THAT case only; leave whatever's already on screen as-is
+  // (opening the tab or changing its year still always refreshes normally).
+  if(sub === 'ownunit'){
+    if(isBackgroundSync) return;
+    return renderOwnUnitDashboard();
+  }
   if(sub === 'incomerpt') return renderIncomeReportListing();
-  if(sub === 'feelist')  return renderH2MYearlyDashboard();
+  if(sub === 'feelist'){
+    if(isBackgroundSync) return;
+    return renderH2MYearlyDashboard();
+  }
   if(sub === 'assign'){
     if(state.role === 'manager'){
       const panel = document.getElementById('propAssignPanel');
@@ -21734,7 +21756,7 @@ function _initLiveSync(){
   function _doRender(){
     _renderDeferred = false;
     const active = document.querySelector('.tab-btn.active')?.dataset.tab || 'dashboard';
-    renderTab(active);
+    renderTab(active, /*isBackgroundSync=*/true);
   }
 
   // One changed row used to reload all 5 month-scoped tables for every
