@@ -334,7 +334,10 @@
      seam between a main row and its own note row (when present) has no
      border, so the note doesn't look detached from its room. */
   #rentStatusTable > tbody > tr.col-row-mid > td{border-bottom:none}
-  #rentStatusTable > tbody > tr.col-row-end > td{border-bottom:1.5px solid #B0BEC9}
+  #rentStatusTable > tbody > tr.col-row-end > td{border-bottom:1.5px solid #C3CEDA}
+  /* Header-to-body divider — darker than the generic table.data default so
+     the header band reads as clearly separate from the first data row. */
+  #rentStatusTable thead th{border-bottom:1.5px solid #94A3B8}
   /* Expand/collapse toggles on the Room Rental & Ledger column groups — a
      visible pill so they read as clickable controls, not stray glyphs. */
   .col-toggle-btn{
@@ -13748,7 +13751,7 @@ function toggleColAddRow(tenantId){
 // table's thead) line up with the actual data in every row.
 // Description column capped at 43% of the Ledger column's own width (down
 // from an unconstrained "takes all remaining space" originally).
-const LEDGER_COLGROUP = '<colgroup><col style="width:78px"><col style="width:57px"><col style="width:36.5%"><col style="width:104px"></colgroup>';
+const LEDGER_COLGROUP = '<colgroup><col style="width:66px"><col style="width:48px"><col style="width:36.5%"><col style="width:104px"></colgroup>';
 function setColFilter(status){
   state.rentStatusFilter = status;
   renderCollection();
@@ -13825,8 +13828,8 @@ function _colLedgerRowHtml(r){
     ? `<span style="color:var(--text-muted,#94A3B8)">${penaltyNote}${unconfirmedNote}</span>` : '';
   const canEdit = _editAllowed('income','ledger');
   return `<tr style="border-bottom:1px solid #F1F5F9">
-    <td class="text-xs" style="padding:5px 8px;color:#64748B">${fmtDate(r.paid_on)}</td>
-    <td class="num text-xs" style="padding:5px 8px;text-align:center">${fmt(r.amount)}</td>
+    <td class="text-xs" style="padding:5px 4px;color:#64748B">${fmtDate(r.paid_on)}</td>
+    <td class="num text-xs" style="padding:5px 4px;text-align:center">${fmt(r.amount)}</td>
     <td class="text-xs" style="padding:5px 8px;color:#64748B">${esc(r.remark||'')}${note}</td>
     <td class="text-right whitespace-nowrap" style="padding:5px 8px">
       ${canEdit ? `
@@ -14085,8 +14088,8 @@ function renderRentStatus(pid){
     : `<th style="padding:6px 0 8px;border-left:2px solid #94A3B8">
       <div style="padding:0 8px 4px;display:flex;align-items:center;justify-content:flex-start;gap:6px"><button class="col-toggle-btn" onclick="toggleLedgerCol()" title="Collapse Ledger column">▶</button>Ledger</div>
       <table style="width:100%;border-collapse:collapse">${LEDGER_COLGROUP}<tr>
-        <th style="text-align:left;padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Date</th>
-        <th class="num" style="padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8;text-align:center">Amount</th>
+        <th style="text-align:left;padding:0 4px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Date</th>
+        <th class="num" style="padding:0 4px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8;text-align:center">Amount</th>
         <th style="text-align:left;padding:0 8px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.3px;color:#94A3B8">Description</th>
         <th></th>
       </tr></table>
