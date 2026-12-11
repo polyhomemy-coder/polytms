@@ -2166,17 +2166,8 @@
           <select id="colSelProp" class="input !w-auto !text-xs"></select>
         </div>
         <div data-colview="ledger" class="hidden-force flex items-center gap-2 flex-wrap">
-          <select id="paySelProp" class="input !w-auto !text-xs"></select>
-          <select id="paySourceFilter" class="input !w-auto !text-xs" onchange="renderPayments()" title="Filter by how each row was entered">
-            <option value="">All sources</option>
-            <option value="manual">✍️ Manual key in</option>
-            <option value="upload">📤 Upload receipt</option>
-            <option value="auto">🔄 Move-in/out auto-generated</option>
-          </select>
           <button id="btnLedgerUpload" class="px-4 py-2 rounded-xl text-sm font-bold bg-[#EEF7F8] text-[color:var(--brand)] border border-[color:var(--line)]" onclick="openReceiptUpload()">📤 Upload Receipts</button>
-          <button class="px-4 py-2 rounded-xl text-sm font-bold bg-[#DCFCE7] text-[#065F46] border border-[#86EFAC] hover:bg-[#BBF7D0]" onclick="exportPaymentsXlsx(undefined, undefined, true)">📊 Export Excel</button>
-          <button class="px-4 py-2 rounded-xl text-sm font-bold bg-[#FEE2E2] text-[#991B1B] border border-[#FCA5A5] hover:bg-[#FECACA]" onclick="exportPaymentsPdf(undefined, undefined, true)">📄 Export PDF</button>
-          <button id="btnLedgerAddRow" class="btn-brand px-4 py-2 rounded-xl text-sm font-bold" onclick="openPaymentModal()">+ Add Row</button>
+          <select id="paySelProp" class="input !w-auto !text-xs"></select>
         </div>
       </div>
 
@@ -2218,11 +2209,25 @@
            tenant this month: an old tenant, a typo'd code, a data-entry
            mistake. Everything else already shows inline on Overview. -->
       <div data-colview="ledger" class="hidden-force">
-        <div class="help mb-3">Payments that don't match any currently active tenant this month — review, fix, or delete here.</div>
         <div class="card p-0 overflow-hidden">
-          <div class="px-5 py-3 flex items-center justify-between bg-[#F7FDFE] border-b border-[color:var(--line)]">
-            <div class="font-extrabold text-[color:var(--brand)]">⚠️ Unmatched Payments <span id="payMonthLbl" class="help ml-2"></span></div>
-            <div class="help">Edit or delete individual rows here.</div>
+          <div class="px-5 py-3 bg-[#F7FDFE] border-b border-[color:var(--line)]">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div class="font-extrabold text-[color:var(--brand)]" style="font-size:22px">⚠️ Unmatched Payments <span id="payMonthLbl" class="help ml-2"></span></div>
+            </div>
+            <div class="flex items-center justify-between flex-wrap gap-2 mt-1">
+              <div class="help">Payments that don't match any currently active tenant this month — review, fix, or delete here.</div>
+              <div class="flex items-center gap-2 flex-wrap justify-end">
+                <select id="paySourceFilter" class="input !w-auto !text-xs" onchange="renderPayments()" title="Filter by how each row was entered">
+                  <option value="">All sources</option>
+                  <option value="manual">✍️ Manual key in</option>
+                  <option value="upload">📤 Upload receipt</option>
+                  <option value="auto">🔄 Move-in/out auto-generated</option>
+                </select>
+                <button class="px-4 py-2 rounded-xl text-sm font-bold bg-[#DCFCE7] text-[#065F46] border border-[#86EFAC] hover:bg-[#BBF7D0]" onclick="exportPaymentsXlsx(undefined, undefined, true)">📊 Export Excel</button>
+                <button class="px-4 py-2 rounded-xl text-sm font-bold bg-[#FEE2E2] text-[#991B1B] border border-[#FCA5A5] hover:bg-[#FECACA]" onclick="exportPaymentsPdf(undefined, undefined, true)">📄 Export PDF</button>
+                <button id="btnLedgerAddRow" class="btn-brand px-4 py-2 rounded-xl text-sm font-bold" onclick="openPaymentModal()">+ Add Row</button>
+              </div>
+            </div>
           </div>
           <div class="overflow-x-auto"><table class="data" id="payTable"></table></div>
         </div>
