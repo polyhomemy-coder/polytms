@@ -5485,6 +5485,9 @@ async function _ensureFirstMonthProRateExpensesForImpl(propId, y, m){
   // different property. cpByLot is keyed 't.property_id_LOT', not just LOT,
   // since two cross tenants here can easily have two different home
   // properties.
+  // Declared here (not just inside the block below) so _insertCrossCarpark's
+  // closure can see whatever it gets populated with further down.
+  let anyCpRowForLot = new Set();
   const _insertCrossCarpark = async (cpByLot, t, lot, cpFull, isDual, startDateOverride) => {
     const s   = parseISODateLocal(startDateOverride || t.agreement_start);
     const sd  = s.getDate(), dim = new Date(s.getFullYear(), s.getMonth()+1, 0).getDate();
@@ -5513,6 +5516,16 @@ async function _ensureFirstMonthProRateExpensesForImpl(propId, y, m){
       }
       return;
     }
+    // A row for this exact lot+month can already exist under a DIFFERENT
+    // property_id than `key` expects — e.g. a stray leftover sitting at the
+    // carpark's own host property from an older insert convention, or from
+    // before a tenant-record correction. `cpByLot` above is keyed by
+    // (property_id, lot) so it can't see that — only `anyCpRowForLot`
+    // (scoped across every property this scan already queried) can. Skip
+    // creating a second row for a non-dual lot instead of double-counting
+    // it; a genuinely dual lot (two different tenants' own events this same
+    // month) still needs its own separate row, so isDual still applies.
+    if(!isDual && anyCpRowForLot.has(lot)) return;
     const {error} = await sb.from('rental_payments').insert({
       property_id: t.property_id, year: y, month: m,
       item_type: 'carpark', room_code: lot,
@@ -5533,7 +5546,11 @@ async function _ensureFirstMonthProRateExpensesForImpl(propId, y, m){
     return hasCross1 || hasCross2;
   });
   if(crossCpTenants.length){
-    const homePropIds = [...new Set(crossCpTenants.map(t=>t.property_id))];
+    // Includes propId (the lot's own physical host property) alongside each
+    // tenant's home property — a stray row for this month can be sitting
+    // there instead of under the tenant's own unit (see anyCpRowForLot
+    // below), and the old property_id-only scope never saw it.
+    const homePropIds = [...new Set([...crossCpTenants.map(t=>t.property_id), propId])];
     const { data: cpPays } = await sb.from('rental_payments').select('id,property_id,room_code,amount,payment_kind')
       .in('property_id', homePropIds).eq('year',y).eq('month',m).eq('item_type','carpark');
     const cpByLotRaw = new Map();
@@ -5542,6 +5559,11 @@ async function _ensureFirstMonthProRateExpensesForImpl(propId, y, m){
       if(!cpByLotRaw.has(key)) cpByLotRaw.set(key, []);
       cpByLotRaw.get(key).push(p);
     });
+    // Lot-only view of the same query (ignoring which property_id a row
+    // happens to sit under) — used by _insertCrossCarpark to recognize a
+    // stray/misplaced row for this lot+month that cpByLot's per-property
+    // keying can't see, so it doesn't insert a second one.
+    anyCpRowForLot = new Set((cpPays||[]).map(p=>normCarpark(p.room_code)));
     // DUAL LOTS: a carpark lot where a DIFFERENT tenant's carpark is moving
     // out this same month — see _lotHasOtherCarparkMoveOut above. Keyed by
     // the physical lot's host property (propId), which is what determines
@@ -5719,6 +5741,9 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
   // _insertCrossCarpark/crossCpTenants. cpByLot is keyed 't.property_id_LOT',
   // not just LOT, since two cross tenants here can easily have two
   // different home properties.
+  // Declared here (not just inside the block below) so _insertCrossCarparkOut's
+  // closure can see whatever it gets populated with further down.
+  let anyCpRowForLotOut = new Set();
   const _insertCrossCarparkOut = async (cpByLot, t, lot, cpFull, isDual) => {
     const share = _carparkProRateShare(t, cpFull, true, y, m);
     if(!share || share.share<=0) return; // full month occupied — nothing to pro-rate
@@ -5740,6 +5765,11 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
       }
       return;
     }
+    // Same stray-row guard as _insertCrossCarpark's move-in counterpart — a
+    // row for this exact lot+month can already exist under a DIFFERENT
+    // property_id than `key` expects (a leftover at the carpark's own host
+    // property), which cpByLot's per-property keying can't see.
+    if(!isDual && anyCpRowForLotOut.has(lot)) return;
     const {error} = await sb.from('rental_payments').insert({
       property_id: t.property_id, year: y, month: m,
       item_type: 'carpark', room_code: lot,
@@ -5763,7 +5793,10 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
     return lp && lp.moveOutYear===y && lp.moveOutMonth===m;
   });
   if(crossCpTenantsOut.length){
-    const homePropIds = [...new Set(crossCpTenantsOut.map(t=>t.property_id))];
+    // Includes propId (the lot's own physical host property) alongside each
+    // tenant's home property — see the matching comment in
+    // ensureFirstMonthProRateExpensesForImpl's crossCpTenants block above.
+    const homePropIds = [...new Set([...crossCpTenantsOut.map(t=>t.property_id), propId])];
     const { data: cpPays } = await sb.from('rental_payments').select('id,property_id,room_code,amount,payment_kind,prorate_unconfirmed')
       .in('property_id', homePropIds).eq('year',y).eq('month',m).eq('item_type','carpark');
     const cpByLotRaw = new Map();
@@ -5772,6 +5805,7 @@ async function _ensureLastMonthProRateExpensesForImpl(propId, y, m){
       if(!cpByLotRaw.has(key)) cpByLotRaw.set(key, []);
       cpByLotRaw.get(key).push(p);
     });
+    anyCpRowForLotOut = new Set((cpPays||[]).map(p=>normCarpark(p.room_code)));
     // DUAL LOTS: a carpark lot where a DIFFERENT tenant's carpark is moving
     // IN this same month — see _lotHasOtherCarparkMoveIn above. This is
     // exactly the L4-241 scenario: without this check, the move-in side's
@@ -10368,9 +10402,16 @@ async function _ensureCrossPropertyCarparkPayment(t, carparkField, propField, re
   const key = t.property_id+'_'+dy+'_'+dm+'_'+normLot;
   if(_crossCpInFlight.has(key)) return _crossCpInFlight.get(key);
   const job = (async()=>{
+    // Checked WITHOUT a property_id filter — a stray row for this exact
+    // lot+month can be sitting at the carpark's own host property instead
+    // of here (leftover from an older insert convention, or a tenant-record
+    // correction after this ran once already). Scoping the check to only
+    // t.property_id missed that stray entirely, so this function kept
+    // re-inserting its own copy every time it ran, producing a double-
+    // counted carpark line that "came back" no matter how many times the
+    // duplicate was deleted.
     const { data: existingRows } = await sb.from('rental_payments').select('id')
-      .eq('property_id', t.property_id).eq('year', dy).eq('month', dm)
-      .eq('item_type', 'carpark');
+      .eq('year', dy).eq('month', dm).eq('item_type', 'carpark');
     const alreadyExists = (existingRows||[]).some(p=> normCarpark(p.room_code||'') === normLot);
     if(alreadyExists) return;
     const dim = new Date(dy, dm, 0).getDate();
