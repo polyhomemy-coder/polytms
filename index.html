@@ -8536,29 +8536,41 @@ function renderDashboardMetrics(){
     if(nett <  0) ownDue    += nett; // stays negative
     // ── Balance Repayment ────────────────────────────────────────────────
     // Only triggered when this month has a balance forward expense (bfAmt > 0).
+    // "Repayment" means real cash this month that went toward paying down
+    // the carried-forward debt — so it can only ever be as large as this
+    // month's OWN standalone performance BEFORE the BF deduction
+    // (thisMonthGross = bfAmt + nett), and only when that's positive.
     //
-    // Condition A — nett < 0 (Nett Rental Income is negative):
-    //   Owner is still at a loss even with BF included.
-    //   repayment = bfAmt + nett   (gross income before BF deduction)
-    //   e.g. bfAmt=1500, nett=−300  →  1500 + (−300) = 1200
-    //   If this month's OWN performance (before even touching the BF debt)
-    //   was itself a big enough loss, bfAmt+nett can go negative — that's
-    //   not a real "negative repayment", so it's reported as a positive
-    //   magnitude (this card always shows a repayment figure, never a sign
-    //   that could be misread as money flowing the other way).
-    //
-    // Condition B — nett > 0 (Nett Rental Income is positive):
+    // Condition A — nett >= 0 (Nett Rental Income is positive):
     //   This month's income covered everything; repayment = the BF amount itself.
     //   repayment = bfAmt
     //   e.g. bfAmt=1500, nett=+200  →  repayment = 1500
     //
+    // Condition B — nett < 0 but thisMonthGross > 0:
+    //   Owner is still at a loss even with BF included, but this month's OWN
+    //   performance (before touching the BF debt) was itself positive, so
+    //   that amount genuinely went toward paying the debt down.
+    //   repayment = bfAmt + nett
+    //   e.g. bfAmt=1500, nett=−300  →  1500 + (−300) = 1200
+    //
+    // Condition C — thisMonthGross <= 0:
+    //   This month's OWN performance (before even touching the old BF debt)
+    //   was ALSO a loss — nothing was repaid at all; the owner's total debt
+    //   only grew (next month's BF will be based on the new, larger loss).
+    //   Previously this branch used Math.abs(bfAmt+nett), which reported a
+    //   fictional "repayment" here even though thisMonthGross was negative —
+    //   wrongly crediting Gross/Net Profit with money nobody ever paid back.
+    //   repayment = 0
+    //
     // Sum across all units that have a BF this month.
     if(bfAmt > 0){
       balRepayHasData = true;
-      if(nett < 0){
-        balRepay += Math.abs(bfAmt + nett);   // Condition A: |bfAmt + nett| (e.g. 1500 + (−300) = 1200)
+      if(nett >= 0){
+        balRepay += bfAmt;
       } else {
-        balRepay += bfAmt;          // Condition B: full BF amount (e.g. 1500 + 200 → 1500)
+        const thisMonthGross = bfAmt + nett;
+        if(thisMonthGross > 0) balRepay += thisMonthGross;
+        // thisMonthGross <= 0: no repayment happened — add nothing.
       }
     }
   }
